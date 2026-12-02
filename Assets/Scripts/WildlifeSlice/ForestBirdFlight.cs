@@ -75,6 +75,7 @@ namespace WildlifeSlice
         private void CreateBlurCloudFromBirdMesh()
         {
             List<MeshSurface> surfaces = new List<MeshSurface>();
+            Renderer[] birdRenderers = GetComponentsInChildren<Renderer>(true);
             int totalTriangles = 0;
             foreach (MeshFilter filter in GetComponentsInChildren<MeshFilter>(true))
             {
@@ -122,8 +123,8 @@ namespace WildlifeSlice
                 cloudParticles[i] = new ParticleSystem.Particle
                 {
                     position = localPosition,
-                    startSize = Random.Range(0.07f, 0.18f),
-                    startColor = new Color(1f, 1f, 1f, Random.Range(0.035f, 0.085f)),
+                    startSize = Random.Range(0.12f, 0.3f),
+                    startColor = new Color(1f, 1f, 1f, Random.Range(0.12f, 0.28f)),
                     startLifetime = 1000f,
                     remainingLifetime = 1000f
                 };
@@ -131,7 +132,7 @@ namespace WildlifeSlice
             particles.SetParticles(cloudParticles, cloudParticles.Length);
             particles.Play();
 
-            foreach (Renderer meshRenderer in GetComponentsInChildren<Renderer>(true))
+            foreach (Renderer meshRenderer in birdRenderers)
                 meshRenderer.enabled = false;
 
             GameObject glow = new GameObject("Soft Glow", typeof(Light));
@@ -139,8 +140,8 @@ namespace WildlifeSlice
             Light glowLight = glow.GetComponent<Light>();
             glowLight.type = LightType.Point;
             glowLight.color = Color.white;
-            glowLight.intensity = 1.7f;
-            glowLight.range = 3.5f;
+            glowLight.intensity = 3f;
+            glowLight.range = 5f;
             glowLight.shadows = LightShadows.None;
         }
 

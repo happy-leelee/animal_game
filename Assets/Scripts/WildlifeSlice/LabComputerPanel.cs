@@ -188,9 +188,10 @@ namespace WildlifeSlice
                     new Color(0.8f, 0.89f, 0.69f), TextAnchor.MiddleCenter, new Vector2(440f, 45f), new Vector2(0f, 88f));
                 WildlifeUI.CreateText(reportPanel.transform, "Field Note", "09:00-13:00 사이, 나무 사이에 출몰. 움직임이 특이함.\n포획 가능 여부: 불가",
                     20, new Color(0.76f, 0.88f, 0.86f), TextAnchor.MiddleCenter, new Vector2(450f, 118f), new Vector2(0f, 0f));
-                WildlifeUI.CreateButton(reportPanel.transform, "Travel To Forest", "숲으로 이동", new Vector2(300f, 62f), new Vector2(0f, -125f),
-                    TravelToForest);
             }
+
+            WildlifeUI.CreateButton(reportPanel.transform, "Travel To Forest", "숲으로 이동", new Vector2(300f, 62f), new Vector2(0f, -125f),
+                TravelToForest);
 
             WildlifeUI.CreateButton(contentRoot, "Back To Areas", "지역 목록", new Vector2(180f, 50f), new Vector2(-455f, -250f),
                 () => Show(Page.Areas));

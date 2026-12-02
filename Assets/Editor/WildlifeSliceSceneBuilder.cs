@@ -170,7 +170,10 @@ public static class WildlifeSliceSceneBuilder
 
         UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[5]], "Ceiling Light", new Vector3(0f, 3.25f, 1f), Vector3.zero, Vector3.one * 1.25f, room.transform));
         UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[1]], "Research Desk", new Vector3(0f, 0f, 3.5f), Vector3.zero, Vector3.one, room.transform));
-        UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[3]], "Desk Computer", new Vector3(1.05f, 0.92f, 4.42f), new Vector3(0f, 180f, 0f), Vector3.one * 0.85f, room.transform));
+        GameObject computer = CreatePrefab(prefabs[RequiredPrefabs[3]], "Desk Computer", new Vector3(1.05f, 0.92f, 4.42f),
+            new Vector3(0f, 180f, 0f), Vector3.one * 0.85f, room.transform);
+        UpgradePrefabMaterialsForUrp(computer);
+        computer.AddComponent<LabComputerInteraction>();
 
         GameObject book = CreateCube("Field Encyclopedia", new Vector3(-0.75f, 1.04f, 3.5f), new Vector3(0.48f, 0.12f, 0.58f), bookCover, room.transform);
         GameObject pages = CreateCube("Book Pages", new Vector3(-0.75f, 1.11f, 3.5f), new Vector3(0.43f, 0.025f, 0.52f), paper, room.transform);
@@ -178,11 +181,6 @@ public static class WildlifeSliceSceneBuilder
         if (pageCollider != null)
             UnityEngine.Object.DestroyImmediate(pageCollider);
         book.AddComponent<LabBookInteraction>();
-
-        GameObject screenTarget = CreateCube("Computer Screen Click Target", new Vector3(1.05f, 1.72f, 4.42f), new Vector3(1.75f, 1.25f, 0.5f), trim, room.transform);
-        screenTarget.GetComponent<Renderer>().enabled = false;
-        screenTarget.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
-        screenTarget.AddComponent<LabComputerInteraction>();
 
         GameObject toolbox = CreatePrefab(woodenBoxPrefab, "Observation Toolbox", new Vector3(2.55f, 0f, 3.78f),
             Vector3.zero, Vector3.one * 0.3f, room.transform);
