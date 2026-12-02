@@ -75,6 +75,8 @@ namespace WildlifeSlice
 
             Text text = textObject.GetComponent<Text>();
             if (builtinFont == null)
+                builtinFont = Resources.Load<Font>("WildlifeSlice/NotoSansKR");
+            if (builtinFont == null)
                 builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (builtinFont == null)
                 throw new System.InvalidOperationException("Unity's LegacyRuntime.ttf built-in font could not be loaded.");

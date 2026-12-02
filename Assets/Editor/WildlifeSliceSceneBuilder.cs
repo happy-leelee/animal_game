@@ -155,9 +155,7 @@ public static class WildlifeSliceSceneBuilder
 
         UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[5]], "Ceiling Light", new Vector3(0f, 3.25f, 1f), Vector3.zero, Vector3.one * 1.25f, room.transform));
         UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[1]], "Research Desk", new Vector3(0f, 0f, 3.5f), Vector3.zero, Vector3.one, room.transform));
-        UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[2]], "Large Research Display", new Vector3(0f, 0.93f, 5.48f), Vector3.zero, Vector3.one * 0.78f, room.transform));
-        UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[3]], "Desk Computer", new Vector3(1.05f, 0.92f, 4.35f), Vector3.zero, Vector3.one * 0.85f, room.transform));
-        UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[4]], "Research Chair", new Vector3(0f, 0f, 0.65f), Vector3.zero, Vector3.one, room.transform));
+        UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[3]], "Desk Computer", new Vector3(1.05f, 0.92f, 4.42f), new Vector3(0f, 180f, 0f), Vector3.one * 0.85f, room.transform));
 
         GameObject book = CreateCube("Field Encyclopedia", new Vector3(-0.75f, 1.04f, 3.5f), new Vector3(0.48f, 0.12f, 0.58f), bookCover, room.transform);
         GameObject pages = CreateCube("Book Pages", new Vector3(-0.75f, 1.11f, 3.5f), new Vector3(0.43f, 0.025f, 0.52f), paper, room.transform);
@@ -166,13 +164,22 @@ public static class WildlifeSliceSceneBuilder
             UnityEngine.Object.DestroyImmediate(pageCollider);
         book.AddComponent<LabBookInteraction>();
 
-        GameObject screenTarget = CreateCube("Computer Screen Click Target", new Vector3(0f, 1.65f, 5.46f), new Vector3(2.0f, 1.25f, 0.55f), trim, room.transform);
+        GameObject screenTarget = CreateCube("Computer Screen Click Target", new Vector3(1.05f, 1.72f, 4.42f), new Vector3(1.75f, 1.25f, 0.5f), trim, room.transform);
         screenTarget.GetComponent<Renderer>().enabled = false;
+        screenTarget.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
         screenTarget.AddComponent<LabComputerInteraction>();
+
+        GameObject toolbox = CreateCube("Observation Toolbox", new Vector3(2.55f, 1.04f, 3.78f), new Vector3(0.86f, 0.48f, 0.65f), trim, room.transform);
+        toolbox.GetComponent<Renderer>().material.color = new Color(0.12f, 0.23f, 0.24f);
+        toolbox.AddComponent<ToolboxInteraction>();
 
         GameObject systems = new GameObject("Computer System");
         systems.AddComponent<LabComputerPanel>();
         systems.AddComponent<ObservationClock>();
+        systems.AddComponent<DeviceInventoryPanel>();
+        GameObject dayOne = new GameObject("Day One Flow Service");
+        SceneManager.MoveGameObjectToScene(dayOne, scene);
+        dayOne.AddComponent<DayOneFlowController>();
         AddWindowForestView(prefabs[RequiredPrefabs[7]], room.transform);
         CreateEventSystem();
         CreatePlayer("Lab Player", new Vector3(0f, 0f, -2.4f), 0f, scene);
@@ -234,6 +241,8 @@ public static class WildlifeSliceSceneBuilder
                 trunk.height = 5.5f;
                 trunk.center = new Vector3(0f, 2.75f, 0f);
             }
+            ForestTreeDeviceMount mount = tree.AddComponent<ForestTreeDeviceMount>();
+            mount.stableTreeId = "forest-tree-" + (i + 1).ToString("00");
         }
 
         Vector3[] grassPositions =
@@ -255,6 +264,14 @@ public static class WildlifeSliceSceneBuilder
         GameObject orb = new GameObject("Glowing Visitor");
         orb.transform.position = new Vector3(2.4f, 1.25f, 13f);
         orb.AddComponent<GlowingAnimalOrb>();
+
+        GameObject forestSystems = new GameObject("Forest Observation Systems");
+        SceneManager.MoveGameObjectToScene(forestSystems, scene);
+        forestSystems.AddComponent<ForestAnimalEncounterController>();
+        forestSystems.AddComponent<BlurryBirdFlyby>();
+        forestSystems.AddComponent<ForestDeviceSelector>();
+        forestSystems.AddComponent<ForestReturnButton>();
+        forestSystems.AddComponent<RecordingPlaybackPanel>();
 
         CreatePlayer("Forest Player", new Vector3(0f, 0f, -14f), 0f, scene);
         CreateLighting("Forest Canopy Light", new Color(0.82f, 0.9f, 0.78f), 1.15f);

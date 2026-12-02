@@ -5,38 +5,29 @@ namespace WildlifeSlice
 {
     public sealed class ObservationClock : MonoBehaviour
     {
-        [SerializeField] private int startHour = 5;
-        [SerializeField] private int startMinute = 45;
-        [SerializeField] private float secondsPerGameMinute = 5f;
-
         private Text clockText;
-        private float elapsedSeconds;
-        private int elapsedMinutes;
+        private DayOneFlowController flow;
 
         public string CurrentTime
         {
             get
             {
-                int totalMinutes = (startHour * 60 + startMinute + elapsedMinutes) % (24 * 60);
-                return $"{totalMinutes / 60:00}:{totalMinutes % 60:00}";
+                return flow != null ? flow.TimeText : "09:00";
             }
         }
 
         public void Register(Text label)
         {
             clockText = label;
+            flow = DayOneFlowController.EnsureInstance();
+            flow.StateChanged -= Refresh;
+            flow.StateChanged += Refresh;
             Refresh();
         }
 
-        private void Update()
+        private void OnDestroy()
         {
-            elapsedSeconds += Time.unscaledDeltaTime;
-            while (elapsedSeconds >= secondsPerGameMinute)
-            {
-                elapsedSeconds -= secondsPerGameMinute;
-                elapsedMinutes++;
-            }
-            Refresh();
+            if (flow != null) flow.StateChanged -= Refresh;
         }
 
         private void Refresh()
