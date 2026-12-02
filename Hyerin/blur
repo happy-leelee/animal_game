@@ -1,0 +1,170 @@
+나는 자연물을 탐사하는 게임을 만들려고 해. 플레이어가 처음에는 모든 것이 blur 처리되어 보이다가, 특정 목적을 달성하면 그제서야 객체가 하나씩 선명해지는 경험을 하게 하고 싶어. 그래서 처음에는 나무, 새, 곤충, 물고기 모두 블러 처리되어 보이다가, 나중에 하나씩 드러나게 하는 거야.
+
+
+
+# Reveal System 설정 가이드 (Unity 6.3 · URP)
+
+처음에는 모든 것이 흐릿하게 보이다가, 목표를 달성하면 오브젝트가 하나씩 선명해지는 효과입니다.
+
+## 동작 원리 (한 번만 읽어 두세요)
+```rust
+[오브젝트 레이어]        [스텐실 값]   [화면에 보이는 모습]
+Default 등 (기본)   ->   0          ->  강한 블러 + 채도 낮춤
+Revealing          ->   2          ->  블러가 점점 약해짐 (전환 중)
+Revealed           ->   1          ->  선명
+```
+
+1. 오브젝트는 평소처럼 그려집니다.
+2. **Render Objects** 기능이 Revealing/Revealed 레이어 오브젝트를 한 번 더 그리면서, 그 픽셀에 스텐실 표시(1 또는 2)를 남깁니다.
+3. **Full Screen Pass** 기능이 화면 전체를 블러 처리하는데, 스텐실 표시가 0인 곳에만 적용합니다.
+4. `RevealManager.Instance.Reveal("id")`를 호출하면 오브젝트 레이어가 기본 → Revealing → Revealed 순서로 바뀝니다.
+
+하늘, 지형, 레이어를 바꾸지 않은 모든 것은 기본적으로 흐리게 보입니다.
+
+---
+
+## 패키지 구성
+
+| 파일                                     | 역할                               |
+| -------------------------------------- | -------------------------------- |
+| `Shaders/RevealFullscreenBlur.shader`  | 스텐실 마스크를 사용하는 화면 블러 셰이더          |
+| `Materials/M_RevealBlur_Hidden.mat`    | 숨겨진 영역용 머티리얼 (Stencil Ref 0)     |
+| `Materials/M_RevealBlur_Revealing.mat` | 드러나는 중인 영역용 머티리얼 (Stencil Ref 2) |
+| `Scripts/RevealManager.cs`             | 씬에 하나만 두는 관리자                    |
+| `Scripts/Revealable.cs`                | 드러낼 오브젝트(프리팹 최상위)에 붙이는 컴포넌트      |
+| `Scripts/RevealTrigger.cs`             | 목표 달성 예시 (트리거 영역 또는 직접 호출)       |
+
+## 설정 순서
+
+### 1. 프로젝트 준비
+
+- **Universal 3D** 템플릿(URP)으로 만든 프로젝트여야 합니다.
+- `RevealSystem.unitypackage`를 더블클릭하거나 **Assets → Import Package → Custom Package**로 가져오세요.
+
+### 2. 레이어 두 개 추가
+
+**Edit → Project Settings → Tags and Layers**의 빈 User Layer 칸에 아래 이름을 **정확히** 입력합니다.
+
+- `Revealing`
+- `Revealed`
+
+### 3. 실제로 사용 중인 Renderer 찾기 ⚠️ 가장 많이 실수하는 단계
+
+Unity 6 URP 템플릿은 품질 단계마다 서로 다른 렌더 파이프라인 에셋을 씁니다.
+
+1. **Project Settings → Quality**에서 현재 선택된(초록색) 품질 단계를 확인하고, 그 단계의 **Render Pipeline Asset**(예: `PC_RPAsset`)을 클릭합니다.
+2. 그 에셋의 Inspector에서 **Rendering → Renderer List**에 있는 Renderer(예: `PC_Renderer`)를 클릭합니다.
+3. 이 Renderer에 아래 4\~6단계를 적용합니다. 출시할 품질 단계가 여러 개라면 각 Renderer에 모두 적용해야 합니다.
+
+### 4. Rendering Path 확인
+
+Renderer Inspector에서 **Rendering Path**가 **Forward** 또는 \*\*Forward+\*\*인지 확인합니다. Deferred 계열은 URP가 내부적으로 스텐실을 사용하기 때문에 이 시스템과 충돌합니다.
+
+### 5. Renderer Feature 4개 추가
+
+Renderer Inspector 맨 아래 **Add Renderer Feature** 버튼으로 아래 순서대로 추가합니다.
+
+#### ① Render Objects: 이름 `Mark Revealed`
+
+| 항목                        | 값                                                                                              |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| Event                     | **AfterRenderingOpaques**                                                                      |
+| Filters → Queue           | **Opaque**                                                                                     |
+| Filters → Layer Mask      | **Revealed** 만 체크                                                                              |
+| LightMode Tags            | 비워 둠                                                                                           |
+| Overrides → Override Mode | None                                                                                           |
+| Overrides → Depth         | ✅ 체크 → **Write Depth: 끔**, **Depth Test: Equal**                                               |
+| Overrides → Stencil       | ✅ 체크 → **Value: 1**, **Compare Function: Always**, **Pass: Replace**, Fail: Keep, Z Fail: Keep |
+
+#### ② Render Objects: 이름 `Mark Revealing`
+
+①과 모두 같고, 아래 두 가지만 다릅니다.
+
+- Layer Mask: **Revealing**만 체크
+- Stencil Value: **2**
+
+#### ③ Full Screen Pass Renderer Feature: 이름 `Blur Hidden`
+
+| 항목                 | 값                                    |
+| ------------------ | ------------------------------------ |
+| Pass Material      | **M_RevealBlur_Hidden**              |
+| Injection Point    | **Before Rendering Post Processing** |
+| Requirements       | None                                 |
+| Fetch Color Buffer | ✅                                    |
+| Bind Depth-Stencil | ✅ ← 이게 꺼져 있으면 스텐실이 무시되어 전부 흐려집니다     |
+| Pass Index         | 0                                    |
+
+#### ④ Full Screen Pass Renderer Feature: 이름 `Blur Revealing`
+
+③과 같고, Pass Material만 **M_RevealBlur_Revealing**으로 바꿉니다. 반드시 ③보다 **아래**에 두세요.
+
+### 6. 씬 설정
+
+1. Hierarchy에서 빈 GameObject를 만들고 이름을 `RevealManager`로 바꾼 뒤 **RevealManager** 컴포넌트를 추가합니다.
+2. 나무, 새, 곤충, 물고기 **프리팹의 최상위**에 **Revealable** 컴포넌트를 추가하고 `Reveal Id`를 입력합니다.&#x20;
+   - 같은 ID끼리는 함께 드러납니다. 예: `oak_tree`, `kingfisher`, `koi`, `butterfly`
+   - 개체 하나만 따로 드러내고 싶으면 고유한 ID를 주세요. 예: `old_oak_01`
+3. 처음부터 선명해야 하는 것(플레이어 등)은 Revealable의 **Start Revealed**를 체크합니다.
+4. **지형(Terrain)** 을 선명하게 보이게 하려면 Terrain GameObject의 레이어를 직접 **Revealed**로 바꾸세요. Terrain은 Renderer 컴포넌트가 아니라서 Revealable로는 제어되지 않습니다.
+
+### 7. 테스트
+
+1. Play를 누르면 화면이 흐려집니다.
+2. RevealManager 컴포넌트의 **Debug Reveal Id**에 ID를 입력합니다.
+3. 컴포넌트 오른쪽 위 **⋮** 버튼 → **Debug: Reveal Id**를 누르면 해당 오브젝트가 서서히 선명해집니다.
+4. **Debug: Reset All**로 처음 상태로 되돌릴 수 있습니다.
+
+---
+
+## 코드에서 사용하기
+
+csharp
+```csharp
+// 목표를 달성했을 때
+RevealManager.Instance.Reveal("kingfisher");
+
+// 드러난 순간에 무언가 하기 (도감 등록, 효과음 등)
+RevealManager.OnIdRevealed += id => Debug.Log($"{id} 발견!");
+
+// 저장 / 불러오기
+var saved = new List<string>(RevealManager.RevealedIds);   // 저장할 목록
+RevealManager.Instance.LoadRevealed(saved);                 // 불러올 때 (전환 없이 즉시)
+```
+
+오브젝트 하나마다 반응을 넣고 싶다면 Revealable의 **On Revealed** 이벤트에 파티클이나 AudioSource를 연결하세요.
+
+
+
+트리거 영역으로 발동하려면 Is Trigger를 켠 Collider가 있는 오브젝트에 **RevealTrigger**를 붙이고 `Reveal Ids`를 입력합니다. 플레이어에는 `Player` 태그와 Rigidbody 또는 CharacterController가 필요합니다.
+
+---
+
+## 외형 조절 (머티리얼 Inspector)
+
+| 속성                | 설명                                                           |
+| ----------------- | ------------------------------------------------------------ |
+| Blur Radius       | 흐림 정도 (1080p 기준 픽셀). 형태만 알아볼 정도는 16\~24, 거의 안 보이게 하려면 32\~48 |
+| Desaturate        | 숨겨진 것들의 채도를 얼마나 낮출지                                          |
+| Tint / Brightness | 숨겨진 영역의 색조와 밝기 (안개 낀 느낌 등)                                   |
+| Jitter            | 큰 반경에서 줄무늬가 보이면 켜세요 (대신 약간 거칠어집니다)                           |
+
+⚠️ **두 머티리얼(Hidden / Revealing)의 Blur Radius, Desaturate, Tint, Brightness는 같은 값으로 맞춰 두세요.** Revealing 쪽은 그 값에서 출발해 0까지 줄어들기 때문에, 값이 다르면 전환이 시작되는 순간 화면이 튀어 보입니다.
+
+
+
+전환 속도와 느낌은 RevealManager의 **Reveal Duration**과 **Reveal Curve**로 조절합니다.
+
+---
+
+## 알아둘 점과 문제 해결
+
+| 증상                            | 원인과 해결                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 아무것도 흐려지지 않음                  | 3단계에서 고른 Renderer가 실제로 사용 중인지 확인 / Fetch Color Buffer 체크 / 머티리얼 지정 여부 확인                                                                                        |
+| 드러난 오브젝트까지 흐림                 | Bind Depth-Stencil 체크 / Render Objects의 Depth Test가 **Equal**인지 / 레이어 이름 오타 / Rendering Path가 Forward(+)인지 / URP 에셋의 **Anti Aliasing (MSAA)** 를 Disabled로 바꿔 보기 |
+| 드러난 오브젝트 일부가 흐림               | 반투명(Alpha Blend) 머티리얼은 표시되지 않습니다 → 잎사귀, 날개는 **Alpha Clipping**을 쓰는 Opaque 머티리얼 사용                                                                               |
+| Terrain으로 칠한 나무와 풀이 개별로 안 드러남 | Paint Trees / Paint Details로 칠한 것은 Terrain의 일부입니다 → 따로 드러낼 나무는 **프리팹으로 직접 배치**                                                                                  |
+| Scene 뷰도 흐려서 작업이 불편함          | Renderer Feature 이름 옆 체크박스를 잠시 꺼 두세요 (에셋에 저장되므로 끝나면 다시 켜기)                                                                                                      |
+| 레이어를 바꿨더니 레이캐스트가 안 맞음         | 레이어 기반 LayerMask를 쓴다면 Revealing / Revealed를 포함시키세요. Revealable은 Renderer가 있는 GameObject의 레이어만 바꾸므로, 콜라이더는 별도 자식 오브젝트로 분리하면 영향이 없습니다                             |
+
+**성능:** 드러난 오브젝트는 스텐실 표시를 위해 한 번 더 그려집니다. 블러는 화면당 48샘플이며, 무겁다면 셰이더의 `SAMPLE_COUNT`를 32로 낮추세요.
