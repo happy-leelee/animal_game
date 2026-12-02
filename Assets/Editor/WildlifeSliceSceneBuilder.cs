@@ -14,6 +14,7 @@ public static class WildlifeSliceSceneBuilder
     private const string SceneFolder = "Assets/Scenes/Game";
     private const string LabScenePath = SceneFolder + "/Lab.unity";
     private const string ForestScenePath = SceneFolder + "/Forest.unity";
+    private const string RevealBirdAssetPath = "Assets/Models/Nuthatcher/Nuthatcher_Reveal.fbx";
     private const string MaterialFolder = "Assets/Materials/WildlifeSlice";
 
     private static readonly string[] RequiredPrefabs =
@@ -46,6 +47,12 @@ public static class WildlifeSliceSceneBuilder
         Dictionary<string, Material> sourceMaterials = LoadRequiredMaterials();
         if (sourceMaterials == null)
             return;
+        GameObject nuthatcherModel = AssetDatabase.LoadAssetAtPath<GameObject>(RevealBirdAssetPath);
+        if (nuthatcherModel == null)
+        {
+            Debug.LogError("Wildlife scene build stopped; nuthatcher model is missing: " + RevealBirdAssetPath);
+            return;
+        }
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
         {
             Debug.LogWarning("Wildlife scene build cancelled before replacing any generated scene.");
@@ -68,7 +75,7 @@ public static class WildlifeSliceSceneBuilder
 
         if (!BuildLaboratory(prefabs, wall, floor, trim, bookCover, paper))
             return;
-        if (!BuildForest(prefabs, forestPath, forestGround, forestBark, forestBranches, forestGrass))
+        if (!BuildForest(prefabs, forestPath, forestGround, forestBark, forestBranches, forestGrass, nuthatcherModel))
             return;
 
         SceneAsset labSceneAsset = AssetDatabase.LoadAssetAtPath<SceneAsset>(LabScenePath);
@@ -148,6 +155,7 @@ public static class WildlifeSliceSceneBuilder
         CreateCube("Left Wall", new Vector3(-7f, 1.65f, 0f), new Vector3(0.35f, 3.4f, 12f), wall, room.transform);
         CreateCube("Right Wall", new Vector3(7f, 1.65f, 0f), new Vector3(0.35f, 3.4f, 12f), wall, room.transform);
         CreateCube("Front Wall", new Vector3(0f, 1.65f, -6f), new Vector3(14f, 3.4f, 0.35f), wall, room.transform);
+        CreateBoundary("Solid Window Barrier", new Vector3(0f, 1.65f, 5.58f), new Vector3(14f, 3.4f, 0.3f), room.transform, wall);
         CreateCube("Ceiling", new Vector3(0f, 3.45f, 0f), new Vector3(14f, 0.3f, 12f), wall, room.transform);
         CreateCube("Back Wall Light Strip", new Vector3(0f, 2.8f, 5.78f), new Vector3(10f, 0.06f, 0.035f), trim, room.transform);
         CreateCube("Left Wall Light Strip", new Vector3(-6.77f, 2.8f, 0f), new Vector3(0.035f, 0.06f, 8f), trim, room.transform);
@@ -195,7 +203,7 @@ public static class WildlifeSliceSceneBuilder
     }
 
     private static bool BuildForest(Dictionary<string, GameObject> prefabs, Material forestPath, Material forestGround,
-        Material forestBark, Material forestBranches, Material forestGrass)
+        Material forestBark, Material forestBranches, Material forestGrass, GameObject nuthatcherModel)
     {
         Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         GameObject clearing = new GameObject("Forest Clearing");
@@ -261,14 +269,13 @@ public static class WildlifeSliceSceneBuilder
             ApplySingleMaterialOverride(grass, forestGrass);
         }
 
-        GameObject orb = new GameObject("Glowing Visitor");
-        orb.transform.position = new Vector3(2.4f, 1.25f, 13f);
-        orb.AddComponent<GlowingAnimalOrb>();
+        GameObject flyingBird = CreatePrefab(nuthatcherModel, "Nuthatcher Test Flight", new Vector3(0f, 3.4f, -4.5f),
+            Vector3.zero, Vector3.one, clearing.transform);
+        flyingBird.AddComponent<ForestBirdFlight>();
 
         GameObject forestSystems = new GameObject("Forest Observation Systems");
         SceneManager.MoveGameObjectToScene(forestSystems, scene);
         forestSystems.AddComponent<ForestAnimalEncounterController>();
-        forestSystems.AddComponent<BlurryBirdFlyby>();
         forestSystems.AddComponent<ForestDeviceSelector>();
         forestSystems.AddComponent<ForestReturnButton>();
         forestSystems.AddComponent<RecordingPlaybackPanel>();
