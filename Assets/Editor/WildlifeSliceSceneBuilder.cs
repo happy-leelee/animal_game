@@ -15,6 +15,7 @@ public static class WildlifeSliceSceneBuilder
     private const string LabScenePath = SceneFolder + "/Lab.unity";
     private const string ForestScenePath = SceneFolder + "/Forest.unity";
     private const string RevealBirdAssetPath = "Assets/Models/Nuthatcher/Nuthatcher_Reveal.fbx";
+    private const string WoodenBoxPrefabPath = "Assets/Wooden Boxes/Prefabs/Box1.prefab";
     private const string MaterialFolder = "Assets/Materials/WildlifeSlice";
 
     private static readonly string[] RequiredPrefabs =
@@ -53,6 +54,12 @@ public static class WildlifeSliceSceneBuilder
             Debug.LogError("Wildlife scene build stopped; nuthatcher model is missing: " + RevealBirdAssetPath);
             return;
         }
+        GameObject woodenBoxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(WoodenBoxPrefabPath);
+        if (woodenBoxPrefab == null)
+        {
+            Debug.LogError("Wildlife scene build stopped; wooden toolbox prefab is missing: " + WoodenBoxPrefabPath);
+            return;
+        }
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
         {
             Debug.LogWarning("Wildlife scene build cancelled before replacing any generated scene.");
@@ -73,7 +80,7 @@ public static class WildlifeSliceSceneBuilder
         Material forestBranches = GetOrCreateTextureMaterial("ForestBranches", sourceMaterials[RequiredMaterials[2]], true);
         Material forestGrass = GetOrCreateTextureMaterial("ForestGrass", sourceMaterials[RequiredMaterials[3]], true);
 
-        if (!BuildLaboratory(prefabs, wall, floor, trim, bookCover, paper))
+        if (!BuildLaboratory(prefabs, wall, floor, trim, bookCover, paper, woodenBoxPrefab))
             return;
         if (!BuildForest(prefabs, forestPath, forestGround, forestBark, forestBranches, forestGrass, nuthatcherModel))
             return;
@@ -139,7 +146,7 @@ public static class WildlifeSliceSceneBuilder
     }
 
     private static bool BuildLaboratory(Dictionary<string, GameObject> prefabs, Material wall, Material floor,
-        Material trim, Material bookCover, Material paper)
+        Material trim, Material bookCover, Material paper, GameObject woodenBoxPrefab)
     {
         Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         GameObject room = new GameObject("Laboratory");
@@ -177,8 +184,11 @@ public static class WildlifeSliceSceneBuilder
         screenTarget.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
         screenTarget.AddComponent<LabComputerInteraction>();
 
-        GameObject toolbox = CreateCube("Observation Toolbox", new Vector3(2.55f, 1.04f, 3.78f), new Vector3(0.86f, 0.48f, 0.65f), trim, room.transform);
-        toolbox.GetComponent<Renderer>().material.color = new Color(0.12f, 0.23f, 0.24f);
+        GameObject toolbox = CreatePrefab(woodenBoxPrefab, "Observation Toolbox", new Vector3(2.55f, 0f, 3.78f),
+            Vector3.zero, Vector3.one * 0.3f, room.transform);
+        UpgradePrefabMaterialsForUrp(toolbox);
+        PlaceObjectOnFloor(toolbox, -0.055f);
+        AddBoundsBoxCollider(toolbox);
         toolbox.AddComponent<ToolboxInteraction>();
 
         GameObject systems = new GameObject("Computer System");
@@ -389,6 +399,33 @@ public static class WildlifeSliceSceneBuilder
         Renderer renderer = boundary.GetComponent<Renderer>();
         if (renderer != null)
             renderer.enabled = false;
+    }
+
+    private static void PlaceObjectOnFloor(GameObject instance, float floorY)
+    {
+        Renderer[] renderers = instance.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0)
+            return;
+        Bounds bounds = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            bounds.Encapsulate(renderers[i].bounds);
+        instance.transform.position += Vector3.up * (floorY - bounds.min.y);
+    }
+
+    private static void AddBoundsBoxCollider(GameObject instance)
+    {
+        Renderer[] renderers = instance.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0)
+            return;
+        Bounds bounds = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            bounds.Encapsulate(renderers[i].bounds);
+
+        Vector3 scale = instance.transform.lossyScale;
+        BoxCollider collider = instance.AddComponent<BoxCollider>();
+        collider.center = instance.transform.InverseTransformPoint(bounds.center);
+        collider.size = new Vector3(bounds.size.x / Mathf.Abs(scale.x), bounds.size.y / Mathf.Abs(scale.y),
+            bounds.size.z / Mathf.Abs(scale.z));
     }
 
     private static void ApplyTreeMaterialOverrides(GameObject tree, Material branches, Material bark)
