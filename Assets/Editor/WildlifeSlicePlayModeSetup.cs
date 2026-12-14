@@ -4,7 +4,7 @@ using UnityEditor.SceneManagement;
 [InitializeOnLoad]
 internal static class WildlifeSlicePlayModeSetup
 {
-    private const string LabScenePath = "Assets/Scenes/Game/Lab.unity";
+    private const string ForestScenePath = "Assets/Scenes/Game/Forest.unity";
 
     static WildlifeSlicePlayModeSetup()
     {
@@ -14,12 +14,12 @@ internal static class WildlifeSlicePlayModeSetup
 
     private static void ConfigurePlayModeStartScene()
     {
-        SceneAsset labScene = AssetDatabase.LoadAssetAtPath<SceneAsset>(LabScenePath);
-        if (labScene == null)
+        SceneAsset forestScene = AssetDatabase.LoadAssetAtPath<SceneAsset>(ForestScenePath);
+        if (forestScene == null)
             return;
 
         SceneAsset currentStartScene = EditorSceneManager.playModeStartScene;
-        if (currentStartScene == null || currentStartScene.name == "SampleScene")
-            EditorSceneManager.playModeStartScene = labScene;
+        if (currentStartScene == null || currentStartScene.name == "SampleScene" || currentStartScene.name == "Lab")
+            EditorSceneManager.playModeStartScene = forestScene;
     }
 }

@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 304e9fd4380f4c69ae94d2d4fe1430fb, type: 3}
+  m_Name: SoundRecorderDefinition
+  m_EditorClassIdentifier: Assembly-CSharp::WildlifeSlice.FieldDeviceDefinition
+  device: 1
+  displayName: 음성 녹음기
+  modelResourcePath: FieldEquipment/SoundRecorder
+  pickupPosition: {x: 0.36, y: 1.55, z: -0.3}
+  pickupEulerAngles: {x: 0, y: 90, z: 0}
+  pickupColliderSize: {x: 1.48, y: 0.613, z: 0.299}
+  pickupScale: 0.22
+  mountedScale: 0.25
+  mountedBackOffset: 0.128
+  mountedHeightOffset: -2.35
+  mountedColliderSize: {x: 1.48, y: 0.613, z: 0.299}

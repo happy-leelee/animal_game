@@ -7,7 +7,6 @@ namespace WildlifeSlice
     {
         private GameObject panel;
         private Text status;
-        private Text clockText;
         private DayOneFlowController flow;
         private bool initialized;
 
@@ -15,8 +14,6 @@ namespace WildlifeSlice
         {
             flow = DayOneFlowController.EnsureInstance();
             Canvas canvas = WildlifeUI.EnsureCanvas();
-            clockText = WildlifeUI.CreateText(canvas.transform, "Forest Digital Clock", flow.TimeText, 27,
-                new Color(0.75f, 0.97f, 0.87f), TextAnchor.MiddleRight, new Vector2(190f, 50f), new Vector2(760f, 500f));
             panel = WildlifeUI.CreatePanel(canvas.transform, "Forest Equipment HUD", new Vector2(500f, 190f), new Vector2(-670f, -390f),
                 new Color(0.015f, 0.035f, 0.045f, 0.68f));
             WildlifeUI.CreateText(panel.transform, "Equipment HUD Title", "현장 장비", 22, new Color(0.75f, 0.91f, 0.81f),
@@ -59,7 +56,6 @@ namespace WildlifeSlice
             if (!initialized || panel == null) return;
             DayOneFlowController flow = this.flow;
             if (flow == null) return;
-            if (clockText != null) clockText.text = flow.TimeText;
             panel.SetActive(flow != null && flow.HasSeenFlyby && (flow.HasCamera || flow.HasRecorder));
             if (status != null && flow != null && flow.SelectedDevice.HasValue)
                 status.text = flow.SelectedDevice.Value == FieldDevice.Camera ? "카메라 설치 위치를 선택하세요." : "녹음기 설치 위치를 선택하세요.";

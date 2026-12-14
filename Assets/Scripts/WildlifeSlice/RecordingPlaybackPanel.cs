@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace WildlifeSlice
@@ -42,6 +43,12 @@ namespace WildlifeSlice
             playButton = WildlifeUI.CreateButton(player.transform, "Play Recording", "재생", new Vector2(220f, 58f), new Vector2(-145f, -285f), Play);
             WildlifeUI.CreateButton(player.transform, "Close Playback", "닫기", new Vector2(190f, 58f), new Vector2(145f, -285f), Close);
             initialized = true;
+
+            if (SceneManager.GetActiveScene().name == "Lab" && flow.ConsumePendingFootagePlayback())
+            {
+                PositionPlayerAtMonitor();
+                Open();
+            }
         }
 
         public void Open()
@@ -52,15 +59,37 @@ namespace WildlifeSlice
                 Canvas canvas = WildlifeUI.EnsureCanvas();
                 GameObject hint = WildlifeUI.CreatePanel(canvas.transform, "Playback Setup Hint", new Vector2(650f, 90f),
                     new Vector2(0f, 360f), new Color(0.015f, 0.035f, 0.045f, 0.82f));
-                WildlifeUI.CreateText(hint.transform, "Playback Setup Hint Text", "녹음기를 나무에 설치해야 기록을 재생할 수 있습니다.", 22,
+                WildlifeUI.CreateText(hint.transform, "Playback Setup Hint Text", "카메라와 녹음기를 나무에 설치해야 촬영 기록을 확인할 수 있습니다.", 22,
                     new Color(0.82f, 0.93f, 0.86f), TextAnchor.MiddleCenter, new Vector2(610f, 65f), Vector2.zero);
                 Destroy(hint, 4f);
                 return;
             }
+            if (!flow.RecordingReady)
+            {
+                Canvas canvas = WildlifeUI.EnsureCanvas();
+                GameObject hint = WildlifeUI.CreatePanel(canvas.transform, "Recording Wait Hint", new Vector2(700f, 90f),
+                    new Vector2(0f, 360f), new Color(0.015f, 0.035f, 0.045f, 0.82f));
+                WildlifeUI.CreateText(hint.transform, "Recording Wait Hint Text", "오후가 되면 카메라 기록을 기다립니다.", 22,
+                    new Color(0.82f, 0.93f, 0.86f), TextAnchor.MiddleCenter, new Vector2(660f, 65f), Vector2.zero);
+                Destroy(hint, 4f);
+                return;
+            }
             overlay.SetActive(true);
-            statusText.text = flow.PlaybackCompleted ? "첫째 날 관찰 목표를 완료했습니다." : "";
+            statusText.text = flow.PlaybackCompleted ? "오늘 관찰 목표를 완료했습니다." : "";
             playButton.interactable = !flow.PlaybackCompleted;
             ArrowKeyFirstPersonController.SetControlsPaused(true);
+        }
+
+        private static void PositionPlayerAtMonitor()
+        {
+            ArrowKeyFirstPersonController controller = FindAnyObjectByType<ArrowKeyFirstPersonController>();
+            if (controller == null)
+                return;
+
+            CharacterController character = controller.GetComponent<CharacterController>();
+            if (character != null) character.enabled = false;
+            controller.transform.SetPositionAndRotation(new Vector3(0f, 0f, 1.6f), Quaternion.identity);
+            if (character != null) character.enabled = true;
         }
 
         private void Play()
@@ -80,7 +109,7 @@ namespace WildlifeSlice
         {
             yield return new WaitForSecondsRealtime(Mathf.Max(0.1f, duration));
             flow.MarkPlaybackCompleted();
-            statusText.text = "첫째 날 관찰 목표를 완료했습니다.";
+            statusText.text = "오늘 관찰 목표를 완료했습니다.";
         }
 
         private void Close()

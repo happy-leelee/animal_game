@@ -4,6 +4,12 @@ namespace WildlifeSlice
 {
     public sealed class ToolboxInteraction : WorldClickable
     {
+        private void Start()
+        {
+            if (GetComponent<LabEquipmentPickupSpawner>() == null)
+                gameObject.AddComponent<LabEquipmentPickupSpawner>();
+        }
+
         public override void Interact()
         {
             DayOneFlowController flow = DayOneFlowController.EnsureInstance();

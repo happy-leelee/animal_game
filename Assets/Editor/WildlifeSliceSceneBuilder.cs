@@ -12,21 +12,12 @@ using WildlifeSlice;
 public static class WildlifeSliceSceneBuilder
 {
     private const string SceneFolder = "Assets/Scenes/Game";
-    private const string LabScenePath = SceneFolder + "/Lab.unity";
     private const string ForestScenePath = SceneFolder + "/Forest.unity";
     private const string RevealBirdAssetPath = "Assets/Models/Nuthatcher/Nuthatcher_Reveal.fbx";
-    private const string WoodenBoxPrefabPath = "Assets/Wooden Boxes/Prefabs/Box1.prefab";
     private const string MaterialFolder = "Assets/Materials/WildlifeSlice";
 
     private static readonly string[] RequiredPrefabs =
     {
-        "Assets/ScifiOfficeLite/Prefabs/Carpets and Floors/20m Epoxy Ground.prefab",
-        "Assets/ScifiOfficeLite/Prefabs/Tables/Table Set 1 Grey Wood Variant.prefab",
-        "Assets/ScifiOfficeLite/Prefabs/TVs/Tv 32 Inch.prefab",
-        "Assets/ScifiOfficeLite/Prefabs/Tech Accessories/PC 2.prefab",
-        "Assets/ScifiOfficeLite/Prefabs/Chairs and Stools/Office Chair.prefab",
-        "Assets/ScifiOfficeLite/Prefabs/Lighting/Ceiling Lights/2D/Ceiling Light Bright.prefab",
-        "Assets/ScifiOfficeLite/Prefabs/Wall/Wall Window Set 10.prefab",
         "Assets/Fantasy Forest Environment Free Sample/Meshes/Prefabs/tree_1.prefab",
         "Assets/Fantasy Forest Environment Free Sample/Meshes/Prefabs/grass01.prefab"
     };
@@ -54,12 +45,6 @@ public static class WildlifeSliceSceneBuilder
             Debug.LogError("Wildlife scene build stopped; nuthatcher model is missing: " + RevealBirdAssetPath);
             return;
         }
-        GameObject woodenBoxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(WoodenBoxPrefabPath);
-        if (woodenBoxPrefab == null)
-        {
-            Debug.LogError("Wildlife scene build stopped; wooden toolbox prefab is missing: " + WoodenBoxPrefabPath);
-            return;
-        }
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
         {
             Debug.LogWarning("Wildlife scene build cancelled before replacing any generated scene.");
@@ -69,38 +54,31 @@ public static class WildlifeSliceSceneBuilder
         EnsureFolder("Assets/Scenes", "Game");
         EnsureFolder("Assets", "Materials");
         EnsureFolder("Assets/Materials", "WildlifeSlice");
-        Material wall = GetOrCreateMaterial("LabWall", new Color(0.055f, 0.11f, 0.15f), false);
-        Material floor = GetOrCreateMaterial("LabFloor", new Color(0.09f, 0.15f, 0.17f), false);
-        Material trim = GetOrCreateMaterial("CyanTrim", new Color(0.12f, 0.55f, 0.68f), true);
-        Material bookCover = GetOrCreateMaterial("BookCover", new Color(0.24f, 0.12f, 0.07f), false);
-        Material paper = GetOrCreateMaterial("BookPages", new Color(0.82f, 0.77f, 0.62f), false);
         Material forestPath = GetOrCreateMaterial("ForestPath", new Color(0.22f, 0.18f, 0.12f), false);
         Material forestGround = GetOrCreateTextureMaterial("ForestGround", sourceMaterials[RequiredMaterials[0]], false);
         Material forestBark = GetOrCreateTextureMaterial("ForestBark", sourceMaterials[RequiredMaterials[1]], false);
         Material forestBranches = GetOrCreateTextureMaterial("ForestBranches", sourceMaterials[RequiredMaterials[2]], true);
         Material forestGrass = GetOrCreateTextureMaterial("ForestGrass", sourceMaterials[RequiredMaterials[3]], true);
 
-        if (!BuildLaboratory(prefabs, wall, floor, trim, bookCover, paper, woodenBoxPrefab))
-            return;
         if (!BuildForest(prefabs, forestPath, forestGround, forestBark, forestBranches, forestGrass, nuthatcherModel))
             return;
 
-        SceneAsset labSceneAsset = AssetDatabase.LoadAssetAtPath<SceneAsset>(LabScenePath);
-        if (labSceneAsset == null)
+        SceneAsset forestSceneAsset = AssetDatabase.LoadAssetAtPath<SceneAsset>(ForestScenePath);
+        if (forestSceneAsset == null)
         {
-            Debug.LogError("Wildlife scene build stopped; Lab scene asset could not be loaded: " + LabScenePath);
+            Debug.LogError("Wildlife scene build stopped; Forest scene asset could not be loaded: " + ForestScenePath);
             return;
         }
-        EditorSceneManager.playModeStartScene = labSceneAsset;
+        EditorSceneManager.playModeStartScene = forestSceneAsset;
         EditorBuildSettings.scenes = new[]
         {
-            new EditorBuildSettingsScene(LabScenePath, true),
             new EditorBuildSettingsScene(ForestScenePath, true)
         };
-        EditorSceneManager.OpenScene(LabScenePath, OpenSceneMode.Single);
+        EditorSceneManager.OpenScene(ForestScenePath, OpenSceneMode.Single);
+        WildlifeSliceFantasyForestExpansion.ApplyFantasyTerrainToForest();
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        Debug.Log("Wildlife slice scenes built. Lab is the startup scene; Forest is the active destination.");
+        Debug.Log("Forest observation scene built and set as the only playable scene.");
     }
 
     private static Dictionary<string, GameObject> LoadRequiredPrefabs()
@@ -145,71 +123,6 @@ public static class WildlifeSliceSceneBuilder
         return null;
     }
 
-    private static bool BuildLaboratory(Dictionary<string, GameObject> prefabs, Material wall, Material floor,
-        Material trim, Material bookCover, Material paper, GameObject woodenBoxPrefab)
-    {
-        Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-        GameObject room = new GameObject("Laboratory");
-        CreateCube("Epoxy Floor Base", new Vector3(0f, -0.28f, 0f), new Vector3(14f, 0.45f, 12f), floor, room.transform);
-        UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[0]], "Office Epoxy Surface", new Vector3(0f, -0.04f, 0f), Vector3.zero, Vector3.one * 0.7f, room.transform));
-
-        for (int i = -1; i <= 1; i++)
-        {
-            GameObject windowWall = CreatePrefab(prefabs[RequiredPrefabs[6]], "Forest View Window Wall " + (i + 2),
-                new Vector3(i * 4.8f, 0f, 5.8f), Vector3.zero, new Vector3(0.48f, 0.8f, 0.4f), room.transform);
-            UpgradePrefabMaterialsForUrp(windowWall);
-        }
-        CreateCube("Left Wall", new Vector3(-7f, 1.65f, 0f), new Vector3(0.35f, 3.4f, 12f), wall, room.transform);
-        CreateCube("Right Wall", new Vector3(7f, 1.65f, 0f), new Vector3(0.35f, 3.4f, 12f), wall, room.transform);
-        CreateCube("Front Wall", new Vector3(0f, 1.65f, -6f), new Vector3(14f, 3.4f, 0.35f), wall, room.transform);
-        CreateBoundary("Solid Window Barrier", new Vector3(0f, 1.65f, 5.58f), new Vector3(14f, 3.4f, 0.3f), room.transform, wall);
-        CreateCube("Ceiling", new Vector3(0f, 3.45f, 0f), new Vector3(14f, 0.3f, 12f), wall, room.transform);
-        CreateCube("Back Wall Light Strip", new Vector3(0f, 2.8f, 5.78f), new Vector3(10f, 0.06f, 0.035f), trim, room.transform);
-        CreateCube("Left Wall Light Strip", new Vector3(-6.77f, 2.8f, 0f), new Vector3(0.035f, 0.06f, 8f), trim, room.transform);
-        CreateCube("Right Wall Light Strip", new Vector3(6.77f, 2.8f, 0f), new Vector3(0.035f, 0.06f, 8f), trim, room.transform);
-
-        UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[5]], "Ceiling Light", new Vector3(0f, 3.25f, 1f), Vector3.zero, Vector3.one * 1.25f, room.transform));
-        UpgradePrefabMaterialsForUrp(CreatePrefab(prefabs[RequiredPrefabs[1]], "Research Desk", new Vector3(0f, 0f, 3.5f), Vector3.zero, Vector3.one, room.transform));
-        GameObject computer = CreatePrefab(prefabs[RequiredPrefabs[3]], "Desk Computer", new Vector3(1.05f, 0.92f, 4.42f),
-            new Vector3(0f, 180f, 0f), Vector3.one * 0.85f, room.transform);
-        UpgradePrefabMaterialsForUrp(computer);
-        computer.AddComponent<LabComputerInteraction>();
-
-        GameObject book = CreateCube("Field Encyclopedia", new Vector3(-0.75f, 1.04f, 3.5f), new Vector3(0.48f, 0.12f, 0.58f), bookCover, room.transform);
-        GameObject pages = CreateCube("Book Pages", new Vector3(-0.75f, 1.11f, 3.5f), new Vector3(0.43f, 0.025f, 0.52f), paper, room.transform);
-        Collider pageCollider = pages.GetComponent<Collider>();
-        if (pageCollider != null)
-            UnityEngine.Object.DestroyImmediate(pageCollider);
-        book.AddComponent<LabBookInteraction>();
-
-        GameObject toolbox = CreatePrefab(woodenBoxPrefab, "Observation Toolbox", new Vector3(2.55f, 0f, 3.78f),
-            Vector3.zero, Vector3.one * 0.3f, room.transform);
-        UpgradePrefabMaterialsForUrp(toolbox);
-        PlaceObjectOnFloor(toolbox, -0.055f);
-        AddBoundsBoxCollider(toolbox);
-        toolbox.AddComponent<ToolboxInteraction>();
-
-        GameObject systems = new GameObject("Computer System");
-        systems.AddComponent<LabComputerPanel>();
-        systems.AddComponent<ObservationClock>();
-        systems.AddComponent<DeviceInventoryPanel>();
-        GameObject dayOne = new GameObject("Day One Flow Service");
-        SceneManager.MoveGameObjectToScene(dayOne, scene);
-        dayOne.AddComponent<DayOneFlowController>();
-        AddWindowForestView(prefabs[RequiredPrefabs[7]], room.transform);
-        CreateEventSystem();
-        CreatePlayer("Lab Player", new Vector3(0f, 0f, -2.4f), 0f, scene);
-        CreateLighting("Laboratory Lighting", new Color(0.73f, 0.82f, 0.9f), 1.05f);
-
-        EditorSceneManager.MarkSceneDirty(scene);
-        if (!EditorSceneManager.SaveScene(scene, LabScenePath))
-        {
-            Debug.LogError("Wildlife scene build stopped; could not save Lab scene: " + LabScenePath);
-            return false;
-        }
-        return true;
-    }
-
     private static bool BuildForest(Dictionary<string, GameObject> prefabs, Material forestPath, Material forestGround,
         Material forestBark, Material forestBranches, Material forestGrass, GameObject nuthatcherModel)
     {
@@ -219,22 +132,21 @@ public static class WildlifeSliceSceneBuilder
         ground.name = "Forest Ground";
         ground.transform.SetParent(clearing.transform, false);
         ground.transform.position = Vector3.zero;
-        ground.transform.localScale = new Vector3(4f, 1f, 4f);
+        ground.transform.localScale = new Vector3(12f, 1f, 12f);
         ground.GetComponent<Renderer>().sharedMaterial = forestGround;
 
-        Vector3[] pathSegments =
+        for (int i = 0; i < 18; i++)
         {
-            new Vector3(0f, 0.012f, -12f), new Vector3(0f, 0.012f, -6f),
-            new Vector3(0.4f, 0.012f, 0f), new Vector3(1.2f, 0.012f, 6f),
-            new Vector3(1.8f, 0.012f, 12f)
-        };
-        foreach (Vector3 position in pathSegments)
-            CreateCube("Soft Earth Trail", position, new Vector3(2.2f, 0.025f, 5.5f), forestPath, clearing.transform);
+            float z = -48f + i * 6f;
+            float x = 0.75f + Mathf.Sin(z * 0.035f) * 1.8f;
+            CreateCube("Soft Earth Trail", new Vector3(x, 0.012f, z),
+                new Vector3(2.2f, 0.025f, 6.1f), forestPath, clearing.transform);
+        }
 
-        CreateBoundary("Forest West Boundary", new Vector3(-19.8f, 2.5f, 0f), new Vector3(0.4f, 5f, 40f), clearing.transform, forestPath);
-        CreateBoundary("Forest East Boundary", new Vector3(19.8f, 2.5f, 0f), new Vector3(0.4f, 5f, 40f), clearing.transform, forestPath);
-        CreateBoundary("Forest North Boundary", new Vector3(0f, 2.5f, 19.8f), new Vector3(40f, 5f, 0.4f), clearing.transform, forestPath);
-        CreateBoundary("Forest South Boundary", new Vector3(0f, 2.5f, -19.8f), new Vector3(40f, 5f, 0.4f), clearing.transform, forestPath);
+        CreateBoundary("Forest West Boundary", new Vector3(-59.8f, 2.5f, 0f), new Vector3(0.4f, 5f, 120f), clearing.transform, forestPath);
+        CreateBoundary("Forest East Boundary", new Vector3(59.8f, 2.5f, 0f), new Vector3(0.4f, 5f, 120f), clearing.transform, forestPath);
+        CreateBoundary("Forest North Boundary", new Vector3(0f, 2.5f, 59.8f), new Vector3(120f, 5f, 0.4f), clearing.transform, forestPath);
+        CreateBoundary("Forest South Boundary", new Vector3(0f, 2.5f, -59.8f), new Vector3(120f, 5f, 0.4f), clearing.transform, forestPath);
 
         Vector3[] treePositions =
         {
@@ -247,8 +159,8 @@ public static class WildlifeSliceSceneBuilder
         for (int i = 0; i < treePositions.Length; i++)
         {
             float scale = i % 3 == 0 ? 1.25f : 1f;
-            GameObject tree = CreatePrefab(prefabs[RequiredPrefabs[7]], "Forest Tree " + (i + 1), treePositions[i],
-                new Vector3(0f, i * 17f, 0f), Vector3.one * scale, clearing.transform);
+            GameObject tree = CreatePrefab(prefabs[RequiredPrefabs[0]], "Forest Tree " + (i + 1), treePositions[i],
+                new Vector3(0f, i * 17f, 0f), new Vector3(scale * 0.58f, scale * 1.35f, scale * 0.58f), clearing.transform);
             ApplyTreeMaterialOverrides(tree, forestBranches, forestBark);
             if (tree.GetComponentInChildren<Collider>() == null)
             {
@@ -261,6 +173,8 @@ public static class WildlifeSliceSceneBuilder
             mount.stableTreeId = "forest-tree-" + (i + 1).ToString("00");
         }
 
+        AddExpandedTrees(prefabs[RequiredPrefabs[0]], forestBranches, forestBark, clearing.transform, treePositions);
+
         Vector3[] grassPositions =
         {
             new Vector3(-5f, 0.02f, -10f), new Vector3(-3f, 0.02f, -8f), new Vector3(4f, 0.02f, -10f),
@@ -272,21 +186,21 @@ public static class WildlifeSliceSceneBuilder
         };
         for (int i = 0; i < grassPositions.Length; i++)
         {
-            GameObject grass = CreatePrefab(prefabs[RequiredPrefabs[8]], "Forest Grass " + (i + 1), grassPositions[i], Vector3.zero,
+            GameObject grass = CreatePrefab(prefabs[RequiredPrefabs[1]], "Forest Grass " + (i + 1), grassPositions[i], Vector3.zero,
                 Vector3.one * (0.8f + (i % 4) * 0.12f), clearing.transform);
             ApplySingleMaterialOverride(grass, forestGrass);
         }
 
+        AddExpandedGrass(prefabs[RequiredPrefabs[1]], forestGrass, clearing.transform);
+
         GameObject flyingBird = CreatePrefab(nuthatcherModel, "Nuthatcher Test Flight", new Vector3(0f, 3.4f, -4.5f),
             Vector3.zero, Vector3.one, clearing.transform);
         flyingBird.AddComponent<ForestBirdFlight>();
+        flyingBird.AddComponent<NuthatchController>();
 
         GameObject forestSystems = new GameObject("Forest Observation Systems");
         SceneManager.MoveGameObjectToScene(forestSystems, scene);
         forestSystems.AddComponent<ForestAnimalEncounterController>();
-        forestSystems.AddComponent<ForestDeviceSelector>();
-        forestSystems.AddComponent<ForestReturnButton>();
-        forestSystems.AddComponent<RecordingPlaybackPanel>();
 
         CreatePlayer("Forest Player", new Vector3(0f, 0f, -14f), 0f, scene);
         CreateLighting("Forest Canopy Light", new Color(0.82f, 0.9f, 0.78f), 1.15f);
@@ -299,6 +213,61 @@ public static class WildlifeSliceSceneBuilder
             return false;
         }
         return true;
+    }
+
+    private static void AddExpandedTrees(GameObject treePrefab, Material branches, Material bark, Transform parent, Vector3[] existingPositions)
+    {
+        var placed = new List<Vector3>(existingPositions);
+        var random = new System.Random(71394);
+        int added = 0;
+        int attempts = 0;
+        while (added < 110 && attempts++ < 6000)
+        {
+            float x = Mathf.Lerp(-55f, 55f, (float)random.NextDouble());
+            float z = Mathf.Lerp(-55f, 55f, (float)random.NextDouble());
+            float pathX = 0.75f + Mathf.Sin(z * 0.035f) * 1.8f;
+            if (Mathf.Abs(x - pathX) < 5.5f || (new Vector2(x, z)).magnitude < 10f)
+                continue;
+
+            bool tooClose = false;
+            foreach (Vector3 p in placed)
+                if (Vector2.Distance(new Vector2(x, z), new Vector2(p.x, p.z)) < 5.2f) { tooClose = true; break; }
+            if (tooClose) continue;
+
+            int index = added + 15;
+            float heightScale = Mathf.Lerp(0.92f, 1.34f, (float)random.NextDouble());
+            GameObject tree = CreatePrefab(treePrefab, "Forest Tree " + index, new Vector3(x, 0f, z),
+                new Vector3(0f, (float)random.NextDouble() * 360f, 0f),
+                new Vector3(heightScale * 0.58f, heightScale * 1.35f, heightScale * 0.58f), parent);
+            ApplyTreeMaterialOverrides(tree, branches, bark);
+            if (tree.GetComponentInChildren<Collider>() == null)
+            {
+                CapsuleCollider trunk = tree.AddComponent<CapsuleCollider>();
+                trunk.radius = 0.42f;
+                trunk.height = 5.5f;
+                trunk.center = new Vector3(0f, 2.75f, 0f);
+            }
+            ForestTreeDeviceMount mount = tree.AddComponent<ForestTreeDeviceMount>();
+            mount.stableTreeId = "forest-tree-" + index.ToString("00");
+            placed.Add(tree.transform.position);
+            added++;
+        }
+    }
+
+    private static void AddExpandedGrass(GameObject grassPrefab, Material grassMaterial, Transform parent)
+    {
+        var random = new System.Random(19273);
+        for (int i = 0; i < 150; i++)
+        {
+            float x = Mathf.Lerp(-55f, 55f, (float)random.NextDouble());
+            float z = Mathf.Lerp(-55f, 55f, (float)random.NextDouble());
+            if (Mathf.Abs(x - (0.75f + Mathf.Sin(z * 0.035f) * 1.8f)) < 3.2f)
+                continue;
+            float scale = Mathf.Lerp(0.72f, 1.3f, (float)random.NextDouble());
+            GameObject grass = CreatePrefab(grassPrefab, "Forest Grass Patch " + (i + 19), new Vector3(x, 0.02f, z),
+                new Vector3(0f, (float)random.NextDouble() * 360f, 0f), Vector3.one * scale, parent);
+            ApplySingleMaterialOverride(grass, grassMaterial);
+        }
     }
 
     private static GameObject CreatePlayer(string name, Vector3 position, float yaw, Scene scene)
@@ -341,7 +310,7 @@ public static class WildlifeSliceSceneBuilder
         {
             float scale = i % 3 == 0 ? 0.9f : 0.72f;
             GameObject tree = CreatePrefab(treePrefab, "Forest Beyond Windows " + (i + 1), viewTrees[i],
-                new Vector3(0f, i * 29f, 0f), Vector3.one * scale, parent);
+                new Vector3(0f, i * 29f, 0f), new Vector3(scale * 0.58f, scale * 1.35f, scale * 0.58f), parent);
             UpgradePrefabMaterialsForUrp(tree);
         }
     }
@@ -426,6 +395,41 @@ public static class WildlifeSliceSceneBuilder
             bounds.size.z / Mathf.Abs(scale.z));
     }
 
+    private static void CreateComputerScreenInteraction(Transform screen, Transform parent)
+    {
+        Renderer[] renderers = screen.GetComponentsInChildren<Renderer>(true);
+        if (renderers.Length == 0)
+        {
+            Debug.LogError("Wildlife scene build stopped; the table screen has no renderer to size its click target.");
+            return;
+        }
+
+        Bounds bounds = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            bounds.Encapsulate(renderers[i].bounds);
+
+        GameObject target = new GameObject("Computer Screen Interaction", typeof(BoxCollider));
+        target.transform.SetParent(parent, true);
+        target.transform.SetPositionAndRotation(bounds.center, Quaternion.identity);
+        BoxCollider collider = target.GetComponent<BoxCollider>();
+        collider.size = new Vector3(bounds.size.x * 0.96f, bounds.size.y * 0.96f, Mathf.Max(bounds.size.z, 0.12f));
+        collider.isTrigger = true;
+        target.AddComponent<LabComputerInteraction>();
+    }
+
+    private static Transform FindChildByName(Transform parent, string nameFragment)
+    {
+        foreach (Transform child in parent)
+        {
+            if (child.name.IndexOf(nameFragment, StringComparison.OrdinalIgnoreCase) >= 0)
+                return child;
+            Transform found = FindChildByName(child, nameFragment);
+            if (found != null)
+                return found;
+        }
+        return null;
+    }
+
     private static void ApplyTreeMaterialOverrides(GameObject tree, Material branches, Material bark)
     {
         foreach (Renderer renderer in tree.GetComponentsInChildren<Renderer>())
@@ -452,7 +456,7 @@ public static class WildlifeSliceSceneBuilder
         }
     }
 
-    private static void UpgradePrefabMaterialsForUrp(GameObject instance)
+    internal static void UpgradePrefabMaterialsForUrp(GameObject instance)
     {
         foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>())
         {
@@ -469,7 +473,7 @@ public static class WildlifeSliceSceneBuilder
         }
     }
 
-    private static Material GetOrCreateUrpMaterial(Material source)
+    internal static Material GetOrCreateUrpMaterial(Material source)
     {
         string sourcePath = AssetDatabase.GetAssetPath(source);
         string guid = AssetDatabase.AssetPathToGUID(sourcePath);

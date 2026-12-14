@@ -1,0 +1,136 @@
+{
+  "entries": [
+    {
+      "speciesName": "동고비",
+      "classification": "조류",
+      "colors": "회색, 흰색, 검은색",
+      "size": "작음",
+      "activityTime": "주행성",
+      "habitat": "큰 나무",
+      "trace": "울음소리",
+      "traceCharacteristic": "",
+      "distinctiveBehavior": "나무를 거꾸로 내려옴",
+      "unitySpeciesId": "nuthatch_01"
+    },
+    {
+      "speciesName": "너구리",
+      "classification": "포유류",
+      "colors": "갈색, 검은색",
+      "size": "중간",
+      "activityTime": "야행성",
+      "habitat": "덤불",
+      "trace": "발자국",
+      "traceCharacteristic": "발가락 4개",
+      "distinctiveBehavior": "배설물을 한곳에 모음",
+      "unitySpeciesId": "raccoon_dog_01"
+    },
+    {
+      "speciesName": "오소리",
+      "classification": "포유류",
+      "colors": "회색, 검은색, 흰색",
+      "size": "중간",
+      "activityTime": "야행성",
+      "habitat": "땅속 굴",
+      "trace": "발자국",
+      "traceCharacteristic": "발가락 5개, 발톱",
+      "distinctiveBehavior": "땅을 팜",
+      "unitySpeciesId": ""
+    },
+    {
+      "speciesName": "딱새",
+      "classification": "조류",
+      "colors": "주황색,검은색,흰색",
+      "size": "작음",
+      "activityTime": "주행성",
+      "habitat": "덤불",
+      "trace": "울음소리",
+      "traceCharacteristic": "",
+      "distinctiveBehavior": "꼬리를 떨고 있음",
+      "unitySpeciesId": ""
+    },
+    {
+      "speciesName": "박새",
+      "classification": "조류",
+      "colors": "회색,흰색,검은색,노란색",
+      "size": "작음",
+      "activityTime": "주행성",
+      "habitat": "큰 나무",
+      "trace": "울음소리",
+      "traceCharacteristic": "",
+      "distinctiveBehavior": "",
+      "unitySpeciesId": ""
+    },
+    {
+      "speciesName": "오색딱다구리",
+      "classification": "조류",
+      "colors": "검은색,흰색,빨간색",
+      "size": "중간",
+      "activityTime": "주행성",
+      "habitat": "큰 나무",
+      "trace": "울음소리",
+      "traceCharacteristic": "",
+      "distinctiveBehavior": "나무를 쪼아댐",
+      "unitySpeciesId": ""
+    },
+    {
+      "speciesName": "물총새",
+      "classification": "조류",
+      "colors": "파란색,주황색,흰색",
+      "size": "작음",
+      "activityTime": "주행성",
+      "habitat": "물가",
+      "trace": "울음소리",
+      "traceCharacteristic": "",
+      "distinctiveBehavior": "물속으로 뛰어듦",
+      "unitySpeciesId": ""
+    },
+    {
+      "speciesName": "왜가리",
+      "classification": "조류",
+      "colors": "회색,흰색,검은색",
+      "size": "큼",
+      "activityTime": "주행성",
+      "habitat": "물가",
+      "trace": "울음소리",
+      "traceCharacteristic": "",
+      "distinctiveBehavior": "",
+      "unitySpeciesId": ""
+    },
+    {
+      "speciesName": "괭이갈매기",
+      "classification": "조류",
+      "colors": "흰색,회색,검은색,노란색",
+      "size": "중간",
+      "activityTime": "주행성",
+      "habitat": "해안",
+      "trace": "울음소리",
+      "traceCharacteristic": "",
+      "distinctiveBehavior": "무리 지어 다님",
+      "unitySpeciesId": ""
+    },
+    {
+      "speciesName": "청딱다구리",
+      "classification": "조류",
+      "colors": "초록색, 빨간색",
+      "size": "중간",
+      "activityTime": "주행성",
+      "habitat": "큰 나무",
+      "trace": "울음소리",
+      "traceCharacteristic": "",
+      "distinctiveBehavior": "나무를 쪼아댐",
+      "unitySpeciesId": ""
+    },
+    {
+      "speciesName": "족제비",
+      "classification": "포유류",
+      "colors": "갈색",
+      "size": "작음",
+      "activityTime": "주행성, 야행성",
+      "habitat": "덤불",
+      "trace": "발자국",
+      "traceCharacteristic": "발가락 5개, 발톱, 발자국 일직선",
+      "distinctiveBehavior": "",
+      "unitySpeciesId": ""
+    }
+  ]
+}

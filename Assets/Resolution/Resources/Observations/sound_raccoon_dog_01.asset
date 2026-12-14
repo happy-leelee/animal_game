@@ -1,0 +1,72 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f11aa0a203e0312448410a114a866291, type: 3}
+  m_Name: sound_raccoon_dog_01
+  m_EditorClassIdentifier: Assembly-CSharp::ObservationDefinition
+  kind: 2
+  targetId: raccoon_dog_01
+  displayName: "\uB108\uAD6C\uB9AC \uC6B8\uC74C\uC18C\uB9AC"
+  specimenVariant: 
+  questions:
+  - id: pitch
+    prompt: "\uB192\uB0AE\uC774"
+    choices:
+    - "\uB192\uC74C"
+    - "\uC911\uAC04"
+    - "\uB0AE\uC74C"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uC911\uAC04"
+  - id: change
+    prompt: "\uC74C\uB192\uC774 \uBCC0\uD654"
+    choices:
+    - "\uC62C\uB77C\uAC10"
+    - "\uB0B4\uB824\uAC10"
+    - "\uC77C\uC815\uD568"
+    - "\uC624\uB974\uB0B4\uB9BC"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uC62C\uB77C\uAC10"
+  - id: repeat
+    prompt: "\uD2B9\uC815 \uAD6C\uAC04 \uBC18\uBCF5"
+    choices:
+    - "\uC788\uC74C"
+    - "\uC5C6\uC74C"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uC788\uC74C"
+  - id: repeatCount
+    prompt: "\uBC18\uBCF5 \uD69F\uC218"
+    choices:
+    - "1\uD68C"
+    - "2~3\uD68C"
+    - "4\uD68C \uC774\uC0C1"
+    allowMultiple: 0
+    correctAnswers:
+    - "2~3\uD68C"
+  - id: length
+    prompt: "\uAE38\uC774"
+    choices:
+    - "\uC9E7\uC74C(1\uCD08 \uBBF8\uB9CC)"
+    - "\uBCF4\uD1B5"
+    - "\uAE40(3\uCD08 \uC774\uC0C1)"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uC9E7\uC74C(1\uCD08 \uBBF8\uB9CC)"
+  - id: rhythm
+    prompt: "\uB9AC\uB4EC"
+    choices:
+    - "\uADDC\uCE59\uC801"
+    - "\uBD88\uADDC\uCE59"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uADDC\uCE59\uC801"

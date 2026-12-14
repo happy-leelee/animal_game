@@ -1,0 +1,72 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f11aa0a203e0312448410a114a866291, type: 3}
+  m_Name: leaf_pine_01
+  m_EditorClassIdentifier: Assembly-CSharp::ObservationDefinition
+  kind: 0
+  targetId: pine_01
+  displayName: "\uC18C\uB098\uBB34 \uC78E"
+  specimenVariant: pine
+  questions:
+  - id: type
+    prompt: "\uC78E \uC720\uD615"
+    choices:
+    - "\uCE68\uC5FD\uC218"
+    - "\uD65C\uC5FD\uC218"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uCE68\uC5FD\uC218"
+  - id: shape
+    prompt: "\uC78E \uBAA8\uC591"
+    choices:
+    - "\uD558\uD2B8\uD615"
+    - "\uD53C\uCE68\uD615(\uB05D\uC774 \uBFB0\uC871\uD558\uACE0 \uAE38\uCB49\uD568)"
+    - "\uD0C0\uC6D0\uD615"
+    - "\uC6D0\uD615"
+    - "\uBC14\uB298\uD615"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uBC14\uB298\uD615"
+  - id: edge
+    prompt: "\uAC00\uC7A5\uC790\uB9AC"
+    choices:
+    - "\uB9E4\uB048\uD568"
+    - "\uD1B1\uB2C8\uAC00 \uC788\uC74C"
+    - "\uAE4A\uAC8C \uAC08\uB77C\uC9D0"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uB9E4\uB048\uD568"
+  - id: teeth
+    prompt: "\uD1B1\uB2C8(\uAC70\uCE58)"
+    choices:
+    - "\uC5C6\uC74C"
+    - "\uD651\uD1B1\uB2C8(\uB2E8\uAC70\uCE58)"
+    - "\uACB9\uD1B1\uB2C8(\uC911\uAC70\uCE58)"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uC5C6\uC74C"
+  - id: tip
+    prompt: "\uC78E\uB05D"
+    choices:
+    - "\uBFB0\uC871\uD568"
+    - "\uB465\uAE02"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uBFB0\uC871\uD568"
+  - id: vein
+    prompt: "\uC78E\uB9E5"
+    choices:
+    - "\uADF8\uBB3C\uB9E5"
+    - "\uB098\uB780\uD788\uB9E5"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uB098\uB780\uD788\uB9E5"

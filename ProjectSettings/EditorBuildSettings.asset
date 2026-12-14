@@ -6,9 +6,6 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/Game/Lab.unity
-    guid: 7e2ac0a6359b94a109caed89b3ade3a0
-  - enabled: 1
     path: Assets/Scenes/Game/Forest.unity
     guid: 822afc6a745184a8c94dc2164a018fe5
   m_configObjects:

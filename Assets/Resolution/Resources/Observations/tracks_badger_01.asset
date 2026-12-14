@@ -1,0 +1,71 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f11aa0a203e0312448410a114a866291, type: 3}
+  m_Name: tracks_badger_01
+  m_EditorClassIdentifier: Assembly-CSharp::ObservationDefinition
+  kind: 1
+  targetId: badger_01
+  displayName: "\uC624\uC18C\uB9AC \uBC1C\uC790\uAD6D"
+  specimenVariant: 
+  questions:
+  - id: toes
+    prompt: "\uBC1C\uAC00\uB77D \uC218"
+    choices:
+    - 2
+    - 3
+    - 4
+    - 5
+    allowMultiple: 0
+    correctAnswers:
+    - 5
+  - id: claws
+    prompt: "\uBC1C\uD1B1 \uC790\uAD6D"
+    choices:
+    - "\uC788\uC74C"
+    - "\uC5C6\uC74C"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uC788\uC74C"
+  - id: middle
+    prompt: "\uAC00\uC6B4\uB370 \uBC1C\uAC00\uB77D"
+    choices:
+    - "\uBD99\uC5B4 \uC788\uC74C"
+    - "\uB5A8\uC5B4\uC838 \uC788\uC74C"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uB5A8\uC5B4\uC838 \uC788\uC74C"
+  - id: web
+    prompt: "\uBC1C\uAC00\uB77D \uC0AC\uC774 \uBB3C\uAC08\uD034"
+    choices:
+    - "\uC788\uC74C"
+    - "\uC5C6\uC74C"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uC5C6\uC74C"
+  - id: arrangement
+    prompt: "\uBC1C\uAC00\uB77D \uBC30\uCE58"
+    choices:
+    - "\uC55E 3\uAC1C\xB7\uB4A4 1\uAC1C"
+    - "\uBAA8\uB450 \uC55E\uCABD"
+    - "\uAE30\uD0C0"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uAE30\uD0C0"
+  - id: size
+    prompt: "\uD06C\uAE30"
+    choices:
+    - "\uC791\uC74C"
+    - "\uC911\uAC04"
+    - "\uD07C"
+    allowMultiple: 0
+    correctAnswers:
+    - "\uC911\uAC04"

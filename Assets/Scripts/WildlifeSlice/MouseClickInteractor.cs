@@ -28,12 +28,31 @@ namespace WildlifeSlice
 
             Vector2 pointerPosition = Mouse.current.position.ReadValue();
             Ray pointerRay = viewCamera.ScreenPointToRay(pointerPosition);
-            if (Physics.Raycast(pointerRay, out RaycastHit hit, interactionDistance))
+            RaycastHit[] hits = Physics.RaycastAll(pointerRay, interactionDistance, Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Collide);
+            WorldClickable closestClickable = null;
+            float closestDistance = float.PositiveInfinity;
+            FieldDevicePickup closestPickup = null;
+            float closestPickupDistance = float.PositiveInfinity;
+            foreach (RaycastHit hit in hits)
             {
                 WorldClickable clickable = hit.collider.GetComponentInParent<WorldClickable>();
-                if (clickable != null)
-                    clickable.Interact();
+                FieldDevicePickup pickup = hit.collider.GetComponentInParent<FieldDevicePickup>();
+                if (pickup != null && hit.distance < closestPickupDistance)
+                {
+                    closestPickup = pickup;
+                    closestPickupDistance = hit.distance;
+                }
+                if (clickable == null || hit.distance >= closestDistance)
+                    continue;
+                closestClickable = clickable;
+                closestDistance = hit.distance;
             }
+            // Pickups inside the wooden box must remain clickable through its broad toolbox hit collider.
+            if (closestPickup != null)
+                closestPickup.Interact();
+            else if (closestClickable != null)
+                closestClickable.Interact();
         }
     }
 }

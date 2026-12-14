@@ -1,0 +1,6 @@
+# Bird controller setup
+
+- Attach `BirdController` to a general bird model root. Attach `NuthatchController` to the nuthatcher root instead; it inherits the common flight, landing, head, and wing behavior.
+- `Head`, `Wing Left`, `Wing Right`, and their `Wing Tip` transforms are found by name when their Inspector slots are empty. Assign them manually if another model uses different names. An Animator can drive flight/perched clips with a bool parameter named `IsFlying` or `isFlying`; otherwise, wing transforms are rotated by the controller.
+- Leave the landing point list empty to search the loaded scene for tree roots whose names contain `tree` (or match the optional tag). If none are authored, the controller creates one `Branch` and one `Trunk` point per tree from its renderer bounds. For custom placement, add a child object to each tree, put `BirdLandingPoint` on it, set its type and tree root, and optionally assign the trunk collider and `Trunk Bottom` transform. Keep at least two usable tree roots in the scene.
+- The nuthatcher chooses trunk points at the configured probability. Trunk points face outward from the bark; when there is no collider, that forward direction supplies the surface normal. Use `OnDrawGizmosSelected` on the bird or a landing point to inspect paths and normals.

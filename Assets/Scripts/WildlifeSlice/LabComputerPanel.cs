@@ -12,11 +12,16 @@ namespace WildlifeSlice
         private Transform contentRoot;
         private Text clockText;
         private ObservationClock clock;
+        private DayOneFlowController flow;
+        private Button returnToForestButton;
         private bool initialized;
         private bool canopySelected;
 
         private void Start()
         {
+            flow = DayOneFlowController.EnsureInstance();
+            if (FindAnyObjectByType<RecordingPlaybackPanel>() == null)
+                gameObject.AddComponent<RecordingPlaybackPanel>();
             clock = FindAnyObjectByType<ObservationClock>();
             Canvas canvas = WildlifeUI.EnsureCanvas();
             overlay = WildlifeUI.CreatePanel(canvas.transform, "Computer Overlay", Vector2.zero, Vector2.zero,
@@ -30,10 +35,18 @@ namespace WildlifeSlice
             WildlifeUI.CreateButton(frame.transform, "Close Computer", "닫기", new Vector2(145f, 52f), new Vector2(560f, -365f), Close);
             WildlifeUI.CreatePanel(frame.transform, "Header Rule", new Vector2(1150f, 3f), new Vector2(0f, 310f),
                 new Color(0.18f, 0.48f, 0.55f, 1f));
-            clockText = WildlifeUI.CreateText(frame.transform, "Digital Clock", "09:00", 27,
-                new Color(0.64f, 0.95f, 0.84f), TextAnchor.MiddleRight, new Vector2(190f, 42f), new Vector2(500f, 360f));
-            WildlifeUI.CreateText(frame.transform, "Clock Label", "현지 시각", 13,
-                new Color(0.43f, 0.68f, 0.68f), TextAnchor.MiddleRight, new Vector2(190f, 24f), new Vector2(500f, 333f));
+            clockText = WildlifeUI.CreateText(frame.transform, "Digital Clock", "06:00", 36,
+                new Color(0.64f, 0.95f, 0.84f), TextAnchor.MiddleRight, new Vector2(240f, 56f), new Vector2(470f, 360f));
+            WildlifeUI.CreateText(frame.transform, "Clock Label", "현지 시각", 16,
+                new Color(0.43f, 0.68f, 0.68f), TextAnchor.MiddleRight, new Vector2(240f, 28f), new Vector2(470f, 326f));
+
+            returnToForestButton = WildlifeUI.CreateButton(canvas.transform, "Return To Forest In Lab", "숲으로 돌아가기",
+                new Vector2(320f, 72f), Vector2.zero, () => flow.LoadScene("Forest"));
+            RectTransform returnButtonRect = returnToForestButton.GetComponent<RectTransform>();
+            returnButtonRect.anchorMin = returnButtonRect.anchorMax = new Vector2(1f, 0f);
+            returnButtonRect.pivot = new Vector2(1f, 0f);
+            returnButtonRect.anchoredPosition = new Vector2(-34f, 34f);
+            returnToForestButton.gameObject.SetActive(flow.HasVisitedForest);
 
             GameObject content = new GameObject("Computer Content", typeof(RectTransform));
             content.transform.SetParent(frame.transform, false);
@@ -184,9 +197,9 @@ namespace WildlifeSlice
             {
                 WildlifeUI.CreateText(reportPanel.transform, "Field Report Title", "북쪽 나무 사이  /  관찰 정보", 22,
                     new Color(0.64f, 0.93f, 0.94f), TextAnchor.MiddleCenter, new Vector2(450f, 60f), new Vector2(0f, 145f));
-                WildlifeUI.CreateText(reportPanel.transform, "Observation Window", "관찰 시간   09:00–13:00 사이", 19,
+                WildlifeUI.CreateText(reportPanel.transform, "Observation Window", "관찰 시간   06:00–12:00 사이", 19,
                     new Color(0.8f, 0.89f, 0.69f), TextAnchor.MiddleCenter, new Vector2(440f, 45f), new Vector2(0f, 88f));
-                WildlifeUI.CreateText(reportPanel.transform, "Field Note", "09:00-13:00 사이, 나무 사이에 출몰. 움직임이 특이함.\n포획 가능 여부: 불가",
+                WildlifeUI.CreateText(reportPanel.transform, "Field Note", "06:00-12:00 사이, 나무 사이에 출몰. 움직임이 특이함.\n포획 가능 여부: 불가",
                     20, new Color(0.76f, 0.88f, 0.86f), TextAnchor.MiddleCenter, new Vector2(450f, 118f), new Vector2(0f, 0f));
             }
 

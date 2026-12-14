@@ -12,7 +12,7 @@ namespace WildlifeSlice
         {
             get
             {
-                return flow != null ? flow.TimeText : "09:00";
+                return flow != null ? flow.TimeText : "06:00";
             }
         }
 

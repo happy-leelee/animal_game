@@ -1,0 +1,964 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+/// <summary>Right-side field-guide drawer, clickable keyword groups, and top-left controls.</summary>
+public sealed class FieldGuidePresentation : MonoBehaviour
+{
+    private static readonly string[] TrackedSpecies = { "robin_01", "raccoon_dog_01", "nuthatch_01", "badger_01" };
+    private static readonly string[] Categories = { "분류", "색깔", "크기", "흔적 특징", "서식 공간" };
+    private static readonly string[] SizeOptions = { "작음", "중간", "큼" };
+    private static readonly string[] HabitatOptions = { "큰나무", "덤불", "땅속굴", "물가", "해안" };
+    private static readonly string[] ColorLabels = { "검은색", "회색", "흰색", "누런색/갈색", "붉은색/적갈색", "노란색", "올리브색", "파란색", "주황색" };
+    private static readonly string[] ColorTokens = { "검은색", "회색", "흰색", "갈색", "적갈색", "노란색", "초록색", "파란색", "주황색" };
+    private static readonly string[] ColorSwatches = { "#242326", "#85888A", "#F4F4F0", "#B68A5C", "#8F2E27", "#E8D52A", "#626D49", "#456FA7", "#C36B24" };
+    private static readonly Color[] CategoryAccents =
+    {
+        new Color32(49, 205, 176, 255), new Color32(255, 129, 105, 255),
+        new Color32(245, 183, 74, 255), new Color32(116, 188, 107, 255),
+        new Color32(194, 148, 101, 255)
+    };
+
+    private static FieldGuidePresentation instance;
+    private static Sprite roundedSprite;
+    private static Texture2D roundedTexture;
+    private RectTransform canvasRect;
+    private CanvasGroup panelCanvasGroup;
+    private Button searchButton;
+    private Button resetButton;
+    private bool opening;
+    private float transitionStarted;
+    private float transitionFromAlpha;
+    private float transitionOffset;
+    private float transitionFromOffset;
+    private float transitionTargetOffset;
+    private const float TransitionDuration = 0.22f;
+
+    public static bool IsAvailable => instance != null;
+    public static Sprite RoundedPanelSprite { get { EnsureRoundedSprite(); return roundedSprite; } }
+
+    public static void SetGuideOpen(bool open)
+    {
+        if (instance != null) instance.Transition(open);
+    }
+    private RectTransform journalPanel;
+    private RectTransform categoryRoot;
+    private RectTransform keywordRoot;
+    private InputField searchField;
+    private Text guideHeader;
+    private GameObject iconButton;
+    private Button panelTabButton;
+    private Text countLabel;
+    private int activeCategory;
+    private readonly HashSet<string> selectedKeywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private Button recordsButton;
+    private Button recordsCloseButton;
+    private RectTransform recordsPanel;
+    private RectTransform recordsViewport;
+    private RectTransform recordsContent;
+    private ScrollRect recordsScroll;
+    private bool showingRecords;
+    private readonly HashSet<string> selectedColors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private Text colorSelectionCount;
+    private InputField trackSearchInput;
+    private Text selectedTrackText;
+    private string selectedTrackCharacteristic;
+    private int selectedToeCount = 1;
+    private bool toeFilterSelected;
+
+    private void Start()
+    {
+        canvasRect = transform as RectTransform;
+        Transform panelTransform = transform.Find("Field notes panel");
+        if (panelTransform == null) return;
+        journalPanel = panelTransform as RectTransform;
+        instance = this;
+        EnsureUiEventPath();
+        panelCanvasGroup = journalPanel.GetComponent<CanvasGroup>();
+        if (panelCanvasGroup == null) panelCanvasGroup = journalPanel.gameObject.AddComponent<CanvasGroup>();
+        panelCanvasGroup.alpha = 0f;
+        journalPanel.gameObject.SetActive(false);
+        Transform searchBackground = journalPanel.Find("Search Background");
+        searchField = searchBackground != null ? searchBackground.GetComponent<InputField>() : null;
+        if (searchField == null)
+            searchField = journalPanel.GetComponentsInChildren<InputField>(true).FirstOrDefault();
+        if (searchField == null) return;
+
+        BuildTopLeftNotes();
+        BuildGuideIcon();
+        BuildKeywordControls();
+        BuildRecordsPanel();
+        if (GetComponent<FieldGuideExperienceUI>() == null)
+            gameObject.AddComponent<FieldGuideExperienceUI>();
+        LayoutPanel();
+        StyleQuickPanel();
+        transitionOffset = PanelWidth();
+        transitionFromOffset = transitionTargetOffset = transitionOffset;
+        LayoutPanel();
+        RefreshCount();
+        RevealManager.OnIdRevealed += OnSpeciesRevealed;
+        ObservationDatabase.RecordsChanged += OnRecordsChanged;
+    }
+
+    private void OnDestroy()
+    {
+        RevealManager.OnIdRevealed -= OnSpeciesRevealed;
+        ObservationDatabase.RecordsChanged -= OnRecordsChanged;
+        if (instance == this) instance = null;
+        if (roundedSprite != null) Destroy(roundedSprite);
+        if (roundedTexture != null) Destroy(roundedTexture);
+        roundedSprite = null;
+        roundedTexture = null;
+    }
+
+    private void Transition(bool open)
+    {
+        opening = open;
+        transitionStarted = Time.unscaledTime;
+        transitionFromAlpha = panelCanvasGroup != null ? panelCanvasGroup.alpha : 1f;
+        transitionFromOffset = transitionOffset;
+        transitionTargetOffset = open ? 0f : PanelWidth();
+        if (open)
+        {
+            journalPanel.gameObject.SetActive(true);
+            journalPanel.SetAsLastSibling();
+            panelCanvasGroup.interactable = true;
+            panelCanvasGroup.blocksRaycasts = true;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            if (iconButton != null) iconButton.SetActive(false);
+            if (panelTabButton != null) panelTabButton.gameObject.SetActive(true);
+        }
+        else if (panelCanvasGroup != null)
+        {
+            panelCanvasGroup.interactable = false;
+            panelCanvasGroup.blocksRaycasts = false;
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (journalPanel == null) return;
+        bool active = journalPanel.gameObject.activeSelf;
+        if (!active) return;
+        if (opening)
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+        float t = Mathf.Clamp01((Time.unscaledTime - transitionStarted) / TransitionDuration);
+        float eased = t * t * (3f - 2f * t);
+        float targetAlpha = opening ? 1f : 0f;
+        if (panelCanvasGroup != null) panelCanvasGroup.alpha = Mathf.Lerp(transitionFromAlpha, targetAlpha, eased);
+        transitionOffset = Mathf.Lerp(transitionFromOffset, transitionTargetOffset, eased);
+        LayoutPanel();
+        if (t >= 1f && !opening)
+        {
+            journalPanel.gameObject.SetActive(false);
+            if (iconButton != null) iconButton.SetActive(true);
+            if (!ExplorerHud.IsExpanded && !FieldGuideExperienceUI.IsOpen && !FieldEvidenceBook.IsOpen && !FieldObservationUI.IsOpen && !ObservationUI.IsOpen)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+        }
+    }
+
+    private void EnsureUiEventPath()
+    {
+        Canvas canvas = GetComponent<Canvas>();
+        if (canvas == null) canvas = GetComponentInParent<Canvas>();
+        if (canvas != null && canvas.GetComponent<GraphicRaycaster>() == null)
+            canvas.gameObject.AddComponent<GraphicRaycaster>();
+
+        EventSystem eventSystem = EventSystem.current != null ? EventSystem.current : FindAnyObjectByType<EventSystem>();
+        if (eventSystem == null)
+        {
+            GameObject eventSystemObject = new GameObject("Field Guide EventSystem", typeof(EventSystem));
+            eventSystem = eventSystemObject.GetComponent<EventSystem>();
+        }
+        if (eventSystem.GetComponent<InputSystemUIInputModule>() == null)
+        {
+            InputSystemUIInputModule input = eventSystem.gameObject.AddComponent<InputSystemUIInputModule>();
+            input.AssignDefaultActions();
+        }
+    }
+
+    private void TransitionSearch()
+    {
+        ExplorerHud hud = GetComponent<ExplorerHud>();
+        if (hud != null) hud.PerformSearch();
+    }
+
+    private void ResetSearch()
+    {
+        selectedKeywords.Clear();
+        selectedColors.Clear();
+        selectedTrackCharacteristic = null;
+        toeFilterSelected = false;
+        if (searchField != null) searchField.text = "";
+        RefreshTrackSelection();
+        InvalidateSearchResults();
+        ShowCategory(activeCategory);
+        if (showingRecords) ToggleRecords();
+    }
+
+    private void BuildTopLeftNotes()
+    {
+        var panel = new GameObject("Field Notes Controls", typeof(RectTransform), typeof(Image));
+        var rect = panel.GetComponent<RectTransform>(); rect.SetParent(transform, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = new Vector2(24f, -22f); rect.sizeDelta = new Vector2(570f, 250f);
+        var image = panel.GetComponent<Image>(); image.color = new Color(0.10f, 0.16f, 0.14f, 0.84f); image.raycastTarget = false;
+        countLabel = MakeText("Field Notes Count", rect, "Field Notes 0/4", 21, ColorHex("#F7EBD2"), new Vector2(16f, -10f), new Vector2(538f, 30f), TextAnchor.MiddleLeft);
+        var controls = MakeText("Field Notes Controls", rect,
+            "방향키: 이동\n마우스: 시점 바꾸기\nQ: Evidence 열기\nSpace-bar: 사진 찍기\nB: 쌍안경 관찰\nP: 도감 열기",
+            16, ColorHex("#F7EBD2"), new Vector2(16f, -48f), new Vector2(538f, 190f), TextAnchor.UpperLeft);
+        controls.horizontalOverflow = HorizontalWrapMode.Wrap;
+    }
+
+    private void BuildGuideIcon()
+    {
+        var buttonObject = new GameObject("Field Guide Dot", typeof(RectTransform), typeof(Image), typeof(Button));
+        var rect = buttonObject.GetComponent<RectTransform>(); rect.SetParent(transform, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(1f, 0.5f); rect.pivot = new Vector2(1f, 0.5f);
+        rect.anchoredPosition = new Vector2(-4f, 0f); rect.sizeDelta = new Vector2(48f, 76f);
+        var image = buttonObject.GetComponent<Image>(); image.color = ColorHex("#181A20EC"); image.raycastTarget = true;
+        var button = buttonObject.GetComponent<Button>(); button.targetGraphic = image;
+        button.onClick.AddListener(OpenGuide);
+        ApplyRounded(image);
+        var dot = MakeText("Guide Dot", rect, "V\n›", 18, ColorHex("#00D2B8"), Vector2.zero, rect.sizeDelta, TextAnchor.MiddleCenter);
+        dot.raycastTarget = false;
+        iconButton = buttonObject;
+
+        panelTabButton = MakeButton("Quick Guide Edge Toggle", journalPanel, "‹");
+        RectTransform tabRect = panelTabButton.GetComponent<RectTransform>();
+        tabRect.anchorMin = tabRect.anchorMax = new Vector2(0f, .5f); tabRect.pivot = new Vector2(1f, .5f);
+        tabRect.anchoredPosition = new Vector2(2f, 0f); tabRect.sizeDelta = new Vector2(34f, 76f);
+        panelTabButton.onClick.AddListener(() => ExplorerHud.SetCodexPanelOpen(false));
+        panelTabButton.gameObject.SetActive(false);
+    }
+
+    private void BuildKeywordControls()
+    {
+        guideHeader = journalPanel.GetComponentsInChildren<Text>(true).FirstOrDefault(t => t.name == "Objective");
+        var categoryObject = new GameObject("Keyword Categories", typeof(RectTransform));
+        categoryRoot = categoryObject.GetComponent<RectTransform>(); categoryRoot.SetParent(journalPanel, false);
+        ConfigureTopLeft(categoryRoot, new Vector2(18f, -100f), Vector2.zero);
+
+        var choicesObject = new GameObject("Keyword Choices", typeof(RectTransform));
+        keywordRoot = choicesObject.GetComponent<RectTransform>(); keywordRoot.SetParent(journalPanel, false);
+        ConfigureTopLeft(keywordRoot, new Vector2(18f, -140f), Vector2.zero);
+
+        for (int i = 0; i < Categories.Length; i++)
+        {
+            int captured = i;
+            var button = MakeButton("Keyword Category • " + Categories[i], categoryRoot, Categories[i]);
+            ApplyCategoryPalette(button, captured, captured == activeCategory);
+            button.onClick.AddListener(() => ShowCategory(captured));
+        }
+        searchButton = MakeButton("Search Keywords Button", journalPanel, "검색");
+        resetButton = MakeButton("Reset Keywords Button", journalPanel, "초기화");
+        searchButton.onClick.AddListener(TransitionSearch);
+        resetButton.onClick.AddListener(ResetSearch);
+        ShowCategory(0);
+    }
+
+    private void BuildRecordsPanel()
+    {
+        recordsButton = MakeButton("My Observation Records Button", journalPanel, "내 관찰 기록");
+        recordsButton.onClick.AddListener(ToggleRecords);
+        recordsPanel = new GameObject("My Observation Records", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+        recordsPanel.SetParent(journalPanel, false);
+        var image = recordsPanel.GetComponent<Image>(); image.color = ColorHex("#20252DEE"); ApplyRounded(image);
+        MakeText("Observation Records Heading", recordsPanel, "나의 현장 기록", 19, ColorHex("#F0F2F5"), new Vector2(14f, -10f), new Vector2(360f, 34f), TextAnchor.MiddleLeft);
+        GameObject scrollObject = new GameObject("Observation Records Scroll", typeof(RectTransform), typeof(ScrollRect));
+        RectTransform scrollRect = scrollObject.GetComponent<RectTransform>(); scrollRect.SetParent(recordsPanel, false);
+        GameObject viewportObject = new GameObject("Observation Records Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
+        recordsViewport = viewportObject.GetComponent<RectTransform>(); recordsViewport.SetParent(scrollRect, false);
+        recordsViewport.anchorMin = Vector2.zero; recordsViewport.anchorMax = Vector2.one; recordsViewport.offsetMin = Vector2.zero; recordsViewport.offsetMax = Vector2.zero;
+        Image viewportImage = viewportObject.GetComponent<Image>(); viewportImage.color = new Color(1f,1f,1f,.01f); viewportImage.raycastTarget = true;
+        viewportObject.GetComponent<Mask>().showMaskGraphic = false;
+        GameObject contentObject = new GameObject("Observation Records Content", typeof(RectTransform));
+        recordsContent = contentObject.GetComponent<RectTransform>(); recordsContent.SetParent(recordsViewport, false);
+        recordsContent.anchorMin = new Vector2(0f,1f); recordsContent.anchorMax = new Vector2(1f,1f); recordsContent.pivot = new Vector2(.5f,1f);
+        recordsContent.sizeDelta = new Vector2(0f, 240f);
+        recordsScroll = scrollObject.GetComponent<ScrollRect>(); recordsScroll.content = recordsContent; recordsScroll.viewport = recordsViewport;
+        recordsScroll.horizontal = false; recordsScroll.vertical = true; recordsScroll.movementType = ScrollRect.MovementType.Clamped;
+        recordsCloseButton = MakeButton("Close Observation Records", recordsPanel, "닫기");
+        recordsCloseButton.onClick.AddListener(ToggleRecords);
+        recordsPanel.gameObject.SetActive(false);
+        RefreshRecords();
+    }
+
+    private void ToggleRecords()
+    {
+        showingRecords = !showingRecords;
+        if (recordsPanel != null) recordsPanel.gameObject.SetActive(showingRecords);
+        if (showingRecords) { RefreshRecords(); recordsPanel.SetAsLastSibling(); }
+        else if (journalPanel != null && keywordRoot != null) keywordRoot.SetAsLastSibling();
+    }
+
+    private void StyleQuickPanel()
+    {
+        Image panelImage = journalPanel.GetComponent<Image>();
+        if (panelImage != null)
+        {
+            panelImage.color = ColorHex("#181A20ED");
+            ApplyRounded(panelImage);
+            Outline outline = panelImage.GetComponent<Outline>();
+            if (outline == null) outline = panelImage.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, .82f, .72f, .20f);
+            outline.effectDistance = new Vector2(-1f, -1f);
+            outline.useGraphicAlpha = true;
+        }
+
+        Image searchBackground = journalPanel.Find("Search Background") != null
+            ? journalPanel.Find("Search Background").GetComponent<Image>() : null;
+        if (searchBackground != null)
+        {
+            searchBackground.color = ColorHex("#252A33");
+            ApplyRounded(searchBackground);
+        }
+        StyleButton(recordsButton, ColorHex("#24413F"), ColorHex("#00D2B8"));
+        StyleButton(searchButton, ColorHex("#303640"), ColorHex("#00D2B8"));
+        StyleButton(resetButton, ColorHex("#303640"), ColorHex("#FFB800"));
+        StyleButton(recordsCloseButton, ColorHex("#303640"), ColorHex("#00D2B8"));
+        StyleButton(panelTabButton, ColorHex("#20252D"), ColorHex("#00D2B8"));
+        if (guideHeader != null) guideHeader.color = ColorHex("#F0F2F5");
+
+        foreach (string buttonName in new[] { "Close Journal Button", "Add Species Button" })
+        {
+            Transform child = journalPanel.Find(buttonName);
+            Button button = child != null ? child.GetComponent<Button>() : null;
+            if (button != null) StyleButton(button, buttonName == "Add Species Button" ? ColorHex("#FFB800") : ColorHex("#303640"), ColorHex("#00D2B8"));
+        }
+        Text status = journalPanel.Find("Identification Status") != null ? journalPanel.Find("Identification Status").GetComponent<Text>() : null;
+        if (status != null) status.color = ColorHex("#C4CCD7");
+        ShowCategory(activeCategory);
+        RefreshRecords();
+    }
+
+    private static void StyleButton(Button button, Color normal, Color highlight)
+    {
+        if (button == null) return;
+        Image image = button.GetComponent<Image>();
+        if (image != null) { image.color = normal; ApplyRounded(image); }
+        ColorBlock colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(highlight.r, highlight.g, highlight.b, .9f);
+        colors.pressedColor = ColorHex("#FFB800");
+        colors.selectedColor = colors.highlightedColor;
+        colors.disabledColor = new Color(normal.r, normal.g, normal.b, .45f);
+        button.colors = colors;
+        Text label = button.GetComponentInChildren<Text>();
+        if (label != null) label.color = highlight.r > .9f && highlight.g > .5f ? ColorHex("#171A1E") : ColorHex("#F0F2F5");
+    }
+
+    private static void ApplyRounded(Image image)
+    {
+        if (image == null) return;
+        EnsureRoundedSprite();
+        image.sprite = roundedSprite;
+        image.type = Image.Type.Sliced;
+    }
+
+    private static void EnsureRoundedSprite()
+    {
+        if (roundedSprite != null) return;
+        const int size = 64;
+        roundedTexture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        roundedTexture.name = "Codex rounded 9-slice";
+        roundedTexture.filterMode = FilterMode.Bilinear;
+        roundedTexture.wrapMode = TextureWrapMode.Clamp;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float px = Mathf.Abs(x + .5f - size * .5f) - (size * .5f - 14f);
+                float py = Mathf.Abs(y + .5f - size * .5f) - (size * .5f - 14f);
+                float distance = Mathf.Sqrt(Mathf.Max(px, 0f) * Mathf.Max(px, 0f) + Mathf.Max(py, 0f) * Mathf.Max(py, 0f)) + Mathf.Min(Mathf.Max(px, py), 0f) - 14f;
+                float alpha = 1f - Mathf.Clamp01(distance + .5f);
+                roundedTexture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+            }
+        roundedTexture.Apply(false, true);
+        roundedSprite = Sprite.Create(roundedTexture, new Rect(0f, 0f, size, size), new Vector2(.5f, .5f), size, 0,
+            SpriteMeshType.FullRect, new Vector4(18f, 18f, 18f, 18f));
+        roundedSprite.name = "Codex rounded 9-slice";
+    }
+
+    private float PanelWidth()
+    {
+        float canvasWidth = canvasRect != null ? canvasRect.rect.width : Screen.width;
+        return Mathf.Min(850f, Mathf.Max(360f, canvasWidth * .44f));
+    }
+
+    private void RefreshRecords()
+    {
+        if (recordsContent != null)
+        {
+            for (int i = recordsContent.childCount - 1; i >= 0; i--)
+            {
+                recordsContent.GetChild(i).gameObject.SetActive(false);
+                Destroy(recordsContent.GetChild(i).gameObject);
+            }
+
+            List<ObservationRecord> saved = ObservationDatabase.Instance != null
+                ? ObservationDatabase.Instance.Records.OrderByDescending(record => record.recordedAtUtc).ToList()
+                : new List<ObservationRecord>();
+            if (saved.Count == 0)
+            {
+                Text empty = MakeText("Empty Observation Records", recordsContent,
+                    "아직 저장된 기록이 없습니다.\n쌍안경으로 생물을 포착해 클릭해 보세요.",
+                    13, ColorHex("#A8B2BE"), Vector2.zero, Vector2.one, TextAnchor.MiddleCenter);
+                empty.rectTransform.anchorMin = Vector2.zero; empty.rectTransform.anchorMax = Vector2.one;
+                empty.rectTransform.offsetMin = new Vector2(10f, 0f); empty.rectTransform.offsetMax = new Vector2(-10f, 0f);
+            }
+            else
+            {
+                for (int i = 0; i < saved.Count; i++) BuildRecordButton(saved[i], i);
+            }
+            float height = Mathf.Max(240f, saved.Count * 58f + 12f);
+            recordsContent.sizeDelta = new Vector2(0f, height);
+        }
+    }
+
+    private void BuildRecordButton(ObservationRecord record, int index)
+    {
+        string title = string.IsNullOrWhiteSpace(record.displayName) ? record.targetId : record.displayName;
+        string features = record.features != null && record.features.Count > 0
+            ? string.Join(" · ", record.features.Take(4))
+            : (record.fieldNote ?? string.Empty).Replace("\n", " ");
+        if (features.Length > 72) features = features.Substring(0, 69) + "…";
+        string labelText = title + "  ·  " + RecordKindLabel(record.kind) + "\n" + record.targetId +
+            (string.IsNullOrWhiteSpace(features) ? string.Empty : "  ·  " + features);
+        Button button = MakeButton("Observation Record " + index, recordsContent, labelText,
+            Vector2.zero, Vector2.one, () => OpenObservationRecord(record),
+            ColorHex("#252A33E8"), ColorHex("#E4E8EE"), 11);
+        RectTransform rect = button.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0f, 1f); rect.anchorMax = new Vector2(1f, 1f);
+        rect.pivot = new Vector2(.5f, 1f); rect.anchoredPosition = new Vector2(0f, -6f - index * 58f);
+        rect.sizeDelta = new Vector2(0f, 52f);
+        Text label = button.GetComponentInChildren<Text>();
+        if (label != null)
+        {
+            label.alignment = TextAnchor.MiddleLeft;
+            label.rectTransform.offsetMin = new Vector2(12f, 3f);
+            label.rectTransform.offsetMax = new Vector2(-10f, -3f);
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 10;
+            label.resizeTextMaxSize = 12;
+        }
+    }
+
+    private static string RecordKindLabel(ObservationKind kind)
+    {
+        switch (kind)
+        {
+            case ObservationKind.Leaf: return "잎";
+            case ObservationKind.Tracks: return "발자국";
+            case ObservationKind.Sound: return "소리";
+            case ObservationKind.Behavior: return "행동";
+            default: return "쌍안경";
+        }
+    }
+
+    private void OpenObservationRecord(ObservationRecord record)
+    {
+        if (record == null || string.IsNullOrWhiteSpace(record.targetId)) return;
+        if (RevealManager.Instance != null) RevealManager.Instance.SetIdentificationTarget(record.targetId);
+        ExplorerHud.SetCodexPanelOpen(false);
+        ToggleRecords();
+        Transition(false);
+        FieldGuideExperienceUI.OpenWithSpecies(record.targetId);
+    }
+
+    private void OnRecordsChanged()
+    {
+        RefreshCount(); RefreshRecords(); ShowCategory(activeCategory);
+        InvalidateSearchResults();
+    }
+
+    private void InvalidateSearchResults()
+    {
+        ExplorerHud hud = GetComponent<ExplorerHud>();
+        if (hud != null) hud.InvalidateSearchResults();
+    }
+
+    private static string[] GetKeywords(int category)
+    {
+        switch (category)
+        {
+            case 0: return ExplorerHud.GetKeywordsForCategory(0);
+            case 1: return ColorTokens;
+            case 2: return SizeOptions;
+            case 3: return AnimalClueDatabase.TraceCharacteristicOptions();
+            case 4: return HabitatOptions;
+            default: return Array.Empty<string>();
+        }
+    }
+
+    private static Color GetCategoryAccent(int category)
+    {
+        return CategoryAccents[Mathf.Clamp(category, 0, CategoryAccents.Length - 1)];
+    }
+
+    private static void ApplyCategoryPalette(Button button, int category, bool selected)
+    {
+        if (button == null) return;
+        Color accent = GetCategoryAccent(category);
+        Color idle = Color.Lerp(ColorHex("#181A20"), accent, .30f);
+        ColorBlock colors = button.colors;
+        colors.normalColor = selected ? accent : idle;
+        colors.highlightedColor = Color.Lerp(accent, Color.white, .14f);
+        colors.selectedColor = colors.highlightedColor;
+        colors.pressedColor = Color.Lerp(accent, Color.black, .18f);
+        button.colors = colors;
+        Image image = button.GetComponent<Image>();
+        if (image != null) image.color = Color.white;
+    }
+
+    private static void ApplyKeywordPalette(Button button, int category, bool selected)
+    {
+        if (button == null) return;
+        Color accent = GetCategoryAccent(category);
+        Color idle = Color.Lerp(ColorHex("#181A20"), accent, .24f);
+        ColorBlock colors = button.colors;
+        colors.normalColor = selected ? accent : idle;
+        colors.highlightedColor = Color.Lerp(accent, Color.white, selected ? .12f : .36f);
+        colors.selectedColor = colors.highlightedColor;
+        colors.pressedColor = Color.Lerp(accent, Color.black, .16f);
+        button.colors = colors;
+        Image image = button.GetComponent<Image>();
+        if (image != null) image.color = Color.white;
+    }
+
+    private void ShowCategory(int category)
+    {
+        activeCategory = category;
+        InvalidateSearchResults();
+        foreach (Transform child in keywordRoot) Destroy(child.gameObject);
+        for (int i = 0; i < categoryRoot.childCount; i++)
+        {
+            Button categoryButton = categoryRoot.GetChild(i).GetComponent<Button>();
+            ApplyCategoryPalette(categoryButton, i, i == activeCategory);
+            var label = categoryRoot.GetChild(i).GetComponentInChildren<Text>();
+            if (label != null) label.color = i == activeCategory ? ColorHex("#10171A") : Color.Lerp(GetCategoryAccent(i), Color.white, .35f);
+        }
+
+        int columns = 4;
+        if (category == 1) { ShowColorPicker(); return; }
+        if (category == 3) { ShowTrackSearch(); return; }
+        string[] keywords = GetKeywords(category);
+        for (int i = 0; i < keywords.Length; i++)
+        {
+            string keyword = keywords[i];
+            var button = MakeButton("Keyword • " + keyword, keywordRoot, keyword);
+            var rect = button.GetComponent<RectTransform>();
+            int column = i % columns, row = i / columns;
+            rect.anchoredPosition = new Vector2(column * 106f, -row * 29f);
+            rect.sizeDelta = new Vector2(100f, 25f);
+            bool selected = selectedKeywords.Contains(keyword);
+            ApplyKeywordPalette(button, category, selected);
+            var label = button.GetComponentInChildren<Text>();
+            if (label != null) label.color = selected ? ColorHex("#10171A") : Color.Lerp(GetCategoryAccent(category), Color.white, .38f);
+            button.onClick.AddListener(() => ToggleKeyword(keyword));
+        }
+    }
+
+    private void ShowColorPicker()
+    {
+        MakeText("Color Picker Label", keywordRoot, "동물의 주요 색들이 어땠나요?", 18, ColorHex("#E4E8EE"),
+            new Vector2(0f, 0f), new Vector2(430f, 30f), TextAnchor.MiddleLeft);
+        colorSelectionCount = MakeText("Color Selection Count", keywordRoot,
+            "최대 3개까지 선택하세요 (" + selectedColors.Count + "/3)", 13, ColorHex("#B7C0CA"),
+            new Vector2(0f, -30f), new Vector2(430f, 24f), TextAnchor.MiddleLeft);
+
+        string[] labels = ColorLabels;
+        string[] tokens = ColorTokens;
+        float gap = 8f;
+        float cellWidth = Mathf.Max(92f, (PanelWidth() - 56f - gap * 2f) / 3f);
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int index = i;
+            bool selected = selectedColors.Contains(tokens[index]);
+            Color baseColor = ColorHex(ColorSwatches[index]);
+            Button tile = MakeButton("Bird Color " + tokens[index], keywordRoot, string.Empty,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), () => ToggleColorChoice(tokens[index]),
+                selected ? ColorHex("#43564F") : ColorHex("#252A30"), Color.white, 12);
+            RectTransform tileRect = tile.GetComponent<RectTransform>();
+            tileRect.anchoredPosition = new Vector2((index % 3) * (cellWidth + gap), -52f - (index / 3) * 55f);
+            tileRect.sizeDelta = new Vector2(cellWidth, 50f);
+            Text tileLabel = tile.GetComponentInChildren<Text>();
+            tileLabel.text = labels[index]; tileLabel.fontSize = 12;
+            tileLabel.rectTransform.anchorMin = new Vector2(0f, 0f); tileLabel.rectTransform.anchorMax = new Vector2(1f, 0f);
+            tileLabel.rectTransform.pivot = new Vector2(.5f, 0f); tileLabel.rectTransform.anchoredPosition = new Vector2(0f, 2f);
+            tileLabel.rectTransform.sizeDelta = new Vector2(-6f, 18f);
+            tileLabel.color = ColorHex("#E9E8E3");
+
+            GameObject swatch = new GameObject("Color Sample", typeof(RectTransform), typeof(Image));
+            RectTransform swatchRect = swatch.GetComponent<RectTransform>(); swatchRect.SetParent(tileRect, false);
+            swatchRect.anchorMin = swatchRect.anchorMax = new Vector2(.5f, 1f); swatchRect.pivot = new Vector2(.5f, 1f);
+            swatchRect.anchoredPosition = new Vector2(0f, -4f); swatchRect.sizeDelta = new Vector2(Mathf.Min(144f, cellWidth - 14f), 26f);
+            Image sample = swatch.GetComponent<Image>(); sample.color = baseColor; sample.raycastTarget = false;
+        }
+    }
+
+    private void ToggleColorChoice(string token)
+    {
+        HashSet<string> tokens = ReadSearchTokens();
+        if (selectedColors.Contains(token))
+        {
+            selectedColors.Remove(token);
+            tokens.Remove(token);
+        }
+        else
+        {
+            if (selectedColors.Count >= 3) return;
+            selectedColors.Add(token);
+            tokens.Add(token);
+        }
+        searchField.text = string.Join(", ", tokens.OrderBy(value => value, StringComparer.Ordinal));
+        ShowCategory(activeCategory);
+    }
+
+    private void ShowTrackSearch()
+    {
+        MakeText("Toe Count Label", keywordRoot, "발가락,", 15, ColorHex("#E4E8EE"), Vector2.zero,
+            new Vector2(72f, 36f), TextAnchor.MiddleLeft);
+        for (int toe = 1; toe <= 4; toe++)
+        {
+            int captured = toe;
+            Button button = MakeButton("Toe Count " + toe, keywordRoot, toe.ToString(), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                () => SelectToeCount(captured), toeFilterSelected && selectedToeCount == toe ? GetCategoryAccent(3) : ColorHex("#303640"), Color.white, 14);
+            RectTransform rect = button.GetComponent<RectTransform>(); rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+            rect.pivot = new Vector2(0f, 1f); rect.anchoredPosition = new Vector2(78f + (toe - 1) * 48f, 0f); rect.sizeDelta = new Vector2(42f, 36f);
+            Text label = button.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
+        }
+        MakeText("Track Search Label", keywordRoot, "흔적 특징", 14, ColorHex("#E4E8EE"),
+            new Vector2(0f, -45f), new Vector2(240f, 24f), TextAnchor.MiddleLeft);
+        trackSearchInput = MakeSearchInput(keywordRoot, "특징을 입력하세요", new Vector2(0f, -73f), new Vector2(340f, 34f));
+        trackSearchInput.onValueChanged.AddListener(query =>
+        {
+            InvalidateSearchResults();
+            RefreshTrackSuggestions(query);
+        });
+        RectTransform suggestions = new GameObject("Track Search Suggestions", typeof(RectTransform)).GetComponent<RectTransform>();
+        suggestions.SetParent(keywordRoot, false); suggestions.anchorMin = suggestions.anchorMax = new Vector2(0f, 1f);
+        suggestions.pivot = new Vector2(0f, 1f); suggestions.anchoredPosition = new Vector2(0f, -111f); suggestions.sizeDelta = new Vector2(360f, 160f);
+        suggestions.name = "Track Search Suggestions";
+        GameObject selectionPanel = new GameObject("Selected Track Characteristic", typeof(RectTransform), typeof(Image));
+        RectTransform selectionRect = selectionPanel.GetComponent<RectTransform>();
+        selectionRect.SetParent(keywordRoot, false);
+        selectionRect.anchorMin = selectionRect.anchorMax = new Vector2(0f, 1f);
+        selectionRect.pivot = new Vector2(0f, 1f);
+        float selectionX = PanelWidth() >= 720f ? 380f : PanelWidth() * .56f;
+        suggestions.sizeDelta = new Vector2(selectionX - 10f, 160f);
+        selectionRect.anchoredPosition = new Vector2(selectionX, -111f);
+        selectionRect.sizeDelta = new Vector2(PanelWidth() - selectionX - 36f, 160f);
+        Image selectionBackground = selectionPanel.GetComponent<Image>();
+        selectionBackground.color = ColorHex("#20252DEE");
+        ApplyRounded(selectionBackground);
+        Text selectedTrackHeading = MakeText("Selected Track Heading", selectionRect, "선택한 흔적 특징", 14,
+            ColorHex("#AEB8C4"), new Vector2(14f, -10f), new Vector2(250f, 26f), TextAnchor.MiddleLeft);
+        selectedTrackHeading.fontStyle = FontStyle.Bold;
+        selectedTrackText = MakeText("Selected Track Value", selectionRect, "아직 선택한 항목이 없습니다.", 16,
+            ColorHex("#F0F2F5"), new Vector2(14f, -44f), new Vector2(selectionRect.sizeDelta.x - 28f, 96f), TextAnchor.UpperLeft);
+        selectedTrackText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        selectedTrackText.verticalOverflow = VerticalWrapMode.Overflow;
+        RefreshTrackSelection();
+        RefreshTrackSuggestions(string.Empty);
+    }
+
+    private void RefreshTrackSuggestions(string query)
+    {
+        if (keywordRoot == null) return;
+        Transform root = keywordRoot.Find("Track Search Suggestions");
+        if (root == null) return;
+        for (int i = root.childCount - 1; i >= 0; i--) Destroy(root.GetChild(i).gameObject);
+        if (string.IsNullOrWhiteSpace(query)) return;
+        string[] options = AnimalClueDatabase.SearchTraceCharacteristics(query);
+        if (options.Length == 0)
+        {
+            Text empty = MakeText("No Track Suggestions", root, "일치하는 흔적 특징이 없습니다.", 12,
+                ColorHex("#9AA4B2"), Vector2.zero, new Vector2(300f, 26f), TextAnchor.MiddleLeft);
+            empty.raycastTarget = false;
+            return;
+        }
+        for (int i = 0; i < options.Length; i++)
+        {
+            string option = options[i];
+            Button suggestion = MakeButton("Track Suggestion " + i, root, option);
+            RectTransform rect = suggestion.GetComponent<RectTransform>(); rect.anchoredPosition = new Vector2(0f, -i * 31f); rect.sizeDelta = new Vector2(Mathf.Max(120f, PanelWidth() >= 720f ? 300f : PanelWidth() * .56f - 22f), 27f);
+            Text label = suggestion.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
+            suggestion.onClick.AddListener(() => SelectTrackCharacteristic(option));
+        }
+    }
+
+    private void SelectTrackCharacteristic(string option)
+    {
+        if (!string.IsNullOrEmpty(selectedTrackCharacteristic))
+            RemoveSearchToken(selectedTrackCharacteristic);
+        selectedTrackCharacteristic = option;
+        AddSearchToken(option);
+        RefreshTrackSelection();
+    }
+
+    private void RefreshTrackSelection()
+    {
+        if (selectedTrackText == null) return;
+        selectedTrackText.text = string.IsNullOrEmpty(selectedTrackCharacteristic)
+            ? "아직 선택한 항목이 없습니다."
+            : selectedTrackCharacteristic;
+    }
+
+    private void SelectToeCount(int count)
+    {
+        if (toeFilterSelected) RemoveSearchToken("발가락 " + selectedToeCount + "개");
+        selectedToeCount = count; toeFilterSelected = true;
+        AddSearchToken("발가락 " + count + "개");
+        ShowCategory(activeCategory);
+    }
+
+    private void AddSearchToken(string token)
+    {
+        var tokens = ReadSearchTokens(); tokens.Add(token);
+        searchField.text = string.Join(", ", tokens);
+    }
+
+    private void RemoveSearchToken(string token)
+    {
+        var tokens = ReadSearchTokens(); tokens.Remove(token);
+        searchField.text = string.Join(", ", tokens);
+    }
+
+    private HashSet<string> ReadSearchTokens()
+    {
+        return new HashSet<string>((searchField != null ? searchField.text : string.Empty)
+            .Split(new[] { ',', '，' }, StringSplitOptions.RemoveEmptyEntries).Select(value => value.Trim()).Where(value => value.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    private InputField MakeSearchInput(Transform parent, string placeholderText, Vector2 position, Vector2 size)
+    {
+        GameObject go = new GameObject("Search Input", typeof(RectTransform), typeof(Image), typeof(InputField));
+        RectTransform rect = go.GetComponent<RectTransform>(); rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = position; rect.sizeDelta = size;
+        Image background = go.GetComponent<Image>(); background.color = ColorHex("#252A33"); ApplyRounded(background);
+        InputField input = go.GetComponent<InputField>(); input.targetGraphic = background; input.lineType = InputField.LineType.SingleLine;
+        Text value = MakeText("Search Value", rect, string.Empty, 13, Color.white, new Vector2(10f, -3f), size, TextAnchor.MiddleLeft);
+        value.rectTransform.anchorMin = Vector2.zero; value.rectTransform.anchorMax = Vector2.one; value.rectTransform.offsetMin = new Vector2(10f, 2f); value.rectTransform.offsetMax = new Vector2(-10f, -2f);
+        input.textComponent = value;
+        Text hint = MakeText("Search Placeholder", rect, placeholderText, 13, ColorHex("#8C96A5"), new Vector2(10f, -3f), size, TextAnchor.MiddleLeft);
+        hint.rectTransform.anchorMin = Vector2.zero; hint.rectTransform.anchorMax = Vector2.one; hint.rectTransform.offsetMin = new Vector2(10f, 2f); hint.rectTransform.offsetMax = new Vector2(-10f, -2f); hint.raycastTarget = false;
+        input.placeholder = hint; return input;
+    }
+
+    private void ToggleKeyword(string keyword)
+    {
+        if (selectedKeywords.Contains(keyword)) selectedKeywords.Remove(keyword);
+        else selectedKeywords.Add(keyword);
+        ShowCategory(activeCategory);
+
+        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in searchField.text.Split(new[] { ',', '，' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string trimmed = token.Trim();
+            if (trimmed.Length > 0) tokens.Add(trimmed);
+        }
+        if (tokens.Contains(keyword)) tokens.Remove(keyword); else tokens.Add(keyword);
+        selectedKeywords.Clear();
+        foreach (string selected in tokens)
+            if (Enumerable.Range(0, Categories.Length).SelectMany(GetKeywords).Contains(selected)) selectedKeywords.Add(selected);
+        searchField.text = string.Join(", ", tokens.OrderBy(x => x, StringComparer.Ordinal));
+        ShowCategory(activeCategory);
+    }
+
+    private Button MakeButton(string objectName, Transform parent, string labelText)
+    {
+        var go = new GameObject(objectName, typeof(RectTransform), typeof(Image), typeof(Button));
+        var rect = go.GetComponent<RectTransform>(); rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
+        rect.sizeDelta = new Vector2(100f, 30f);
+        var image = go.GetComponent<Image>(); image.color = ColorHex("#303640"); image.raycastTarget = true; ApplyRounded(image);
+        var button = go.GetComponent<Button>(); button.targetGraphic = image;
+        ColorBlock colors = button.colors; colors.normalColor = Color.white; colors.highlightedColor = new Color(.7f, 1f, .95f); colors.pressedColor = ColorHex("#FFB800"); button.colors = colors;
+        var label = MakeText("Keyword Label", rect, labelText, 12, ColorHex("#E4E8EE"), Vector2.zero, rect.sizeDelta, TextAnchor.MiddleCenter);
+        label.raycastTarget = false;
+        return button;
+    }
+
+    private Button MakeButton(string objectName, Transform parent, string labelText,
+        Vector2 anchorMin, Vector2 anchorMax, Action onClick, Color backgroundColor, Color labelColor, int fontSize)
+    {
+        Button button = MakeButton(objectName, parent, labelText);
+        RectTransform rect = button.GetComponent<RectTransform>();
+        rect.anchorMin = anchorMin;
+        rect.anchorMax = anchorMax;
+
+        Image image = button.GetComponent<Image>();
+        if (image != null) image.color = backgroundColor;
+
+        Text label = button.GetComponentInChildren<Text>();
+        if (label != null)
+        {
+            label.color = labelColor;
+            label.fontSize = fontSize;
+        }
+
+        if (onClick != null) button.onClick.AddListener(() => onClick());
+        return button;
+    }
+    private void LayoutPanel()
+    {
+        if (journalPanel == null) return;
+        journalPanel.anchorMin = new Vector2(1f, 0f);
+        journalPanel.anchorMax = new Vector2(1f, 1f);
+        journalPanel.pivot = new Vector2(1f, 0.5f);
+        journalPanel.anchoredPosition = new Vector2(transitionOffset, 0f);
+        journalPanel.sizeDelta = new Vector2(PanelWidth(), 0f);
+
+        float width = journalPanel.rect.width;
+        Place("Search Background", new Vector2(18f, -66f), new Vector2(width - 36f, 42f));
+        float searchActionsY = activeCategory == 1 ? -414f : activeCategory == 3 ? -460f : -334f;
+        float searchResultsY = activeCategory == 1 ? -456f : activeCategory == 3 ? -500f : -376f;
+        float statusY = activeCategory == 1 ? -594f : activeCategory == 3 ? -616f : -514f;
+        float addSpeciesY = activeCategory == 1 ? -642f : activeCategory == 3 ? -664f : -562f;
+        Place("Search Keywords Button", new Vector2(18f, searchActionsY), new Vector2((width - 41f) * 0.5f, 32f));
+        Place("Reset Keywords Button", new Vector2(23f + (width - 41f) * 0.5f, searchActionsY), new Vector2((width - 41f) * 0.5f, 32f));
+        Place("Compact Search Results", new Vector2(18f, searchResultsY), new Vector2(width - 36f, activeCategory == 3 ? 108f : 132f));
+        Place("Identification Status", new Vector2(18f, statusY), new Vector2(width - 36f, 40f));
+        Place("Add Species Button", new Vector2(18f, addSpeciesY), new Vector2(width - 36f, 38f));
+        Place("Close Journal Button", new Vector2(width - 54f, -14f), new Vector2(38f, 38f));
+        Place("Objective", new Vector2(18f, -14f), new Vector2(width - 245f, 36f));
+        Place("Discoveries", new Vector2(18f, -46f), new Vector2(width - 36f, 24f));
+
+        RectTransform search = journalPanel.Find("Search Background") as RectTransform;
+        if (search != null)
+        {
+            var input = search.GetComponent<InputField>(); if (input != null) input.characterLimit = 180;
+            foreach (Transform child in search)
+            {
+                var rect = child as RectTransform; if (rect == null) continue;
+                rect.anchoredPosition = new Vector2(12f, -4f); rect.sizeDelta = new Vector2(width - 60f, 28f);
+            }
+        }
+        if (categoryRoot != null)
+        {
+            float gap = 5f, buttonWidth = (width - 36f - gap * 3f) / 4f;
+            categoryRoot.anchoredPosition = new Vector2(18f, -118f);
+            for (int i = 0; i < categoryRoot.childCount; i++)
+            {
+                var rect = categoryRoot.GetChild(i) as RectTransform;
+                rect.anchoredPosition = new Vector2((i % 4) * (buttonWidth + gap), -(i / 4) * 36f);
+                rect.sizeDelta = new Vector2(buttonWidth, 32f);
+                var label = rect.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
+            }
+        }
+        if (keywordRoot != null && activeCategory == 3)
+        {
+            keywordRoot.anchoredPosition = new Vector2(18f, -176f);
+        }
+        else if (keywordRoot != null && activeCategory != 1 && activeCategory != 4)
+        {
+            keywordRoot.anchoredPosition = new Vector2(18f, -196f);
+            int columns = 4; float gap = 5f, buttonWidth = (width - 36f - gap * (columns - 1)) / columns;
+            for (int i = 0; i < keywordRoot.childCount; i++)
+            {
+                var rect = keywordRoot.GetChild(i) as RectTransform;
+                rect.anchoredPosition = new Vector2((i % columns) * (buttonWidth + gap), -(i / columns) * 29f);
+                rect.sizeDelta = new Vector2(buttonWidth, 25f);
+                var label = rect.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
+            }
+        }
+        if (guideHeader != null) guideHeader.text = "생태 및 관찰 도감";
+        if (recordsButton != null)
+        {
+            var r = recordsButton.GetComponent<RectTransform>(); r.anchorMin = r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(1f, 1f); r.anchoredPosition = new Vector2(-106f, -14f); r.sizeDelta = new Vector2(142f, 34f);
+        }
+        if (recordsPanel != null)
+        {
+            float height = Mathf.Min(650f, canvasRect.rect.height - 96f);
+            recordsPanel.anchorMin = recordsPanel.anchorMax = new Vector2(0f, 1f); recordsPanel.pivot = new Vector2(0f, 1f); recordsPanel.anchoredPosition = new Vector2(14f, -52f); recordsPanel.sizeDelta = new Vector2(width - 28f, height);
+            if (recordsScroll != null) { var r = recordsScroll.GetComponent<RectTransform>(); r.anchorMin = new Vector2(0f, .39f); r.anchorMax = Vector2.one; r.offsetMin = new Vector2(14f, 10f); r.offsetMax = new Vector2(-14f, -48f); }
+            if (recordsCloseButton != null) { var r = recordsCloseButton.GetComponent<RectTransform>(); r.anchorMin = r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(1f, 1f); r.anchoredPosition = new Vector2(-10f, -10f); r.sizeDelta = new Vector2(64f, 30f); }
+        }
+        if (panelTabButton != null) { var r = panelTabButton.GetComponent<RectTransform>(); r.anchoredPosition = new Vector2(2f, 0f); }
+        LayoutSearchResults(width);
+    }
+
+    private void LayoutSearchResults(float width)
+    {
+        Transform results = journalPanel.Find("Compact Search Results");
+        if (results == null) return;
+        float columnWidth = (width - 48f) / 3f;
+        int nameIndex = 0;
+        foreach (Transform child in results)
+        {
+            var rect = child as RectTransform;
+            if (child.name == "Species Candidate")
+            {
+                rect.anchoredPosition = new Vector2((nameIndex % 3) * columnWidth, -(nameIndex / 3) * 25f);
+                rect.sizeDelta = new Vector2(columnWidth, 23f);
+                nameIndex++;
+            }
+            else rect.sizeDelta = new Vector2(width - 44f, 118f);
+        }
+    }
+
+    private void Place(string childName, Vector2 position, Vector2 size)
+    {
+        Transform child = journalPanel.Find(childName);
+        if (child == null) return;
+        var rect = child as RectTransform;
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = position;
+        rect.sizeDelta = size;
+    }
+
+    private static void ConfigureTopLeft(RectTransform rect, Vector2 position, Vector2 size)
+    {
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = position;
+        rect.sizeDelta = size;
+    }
+
+    private void OpenGuide()
+    {
+        MethodInfo closeQuick = typeof(ExplorerHud).GetMethod("SetJournalOpen", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (closeQuick != null) closeQuick.Invoke(GetComponent<ExplorerHud>(), new object[] { false });
+        FieldGuideExperienceUI.SetOpen(true);
+    }
+
+    private void OnSpeciesRevealed(string id) => RefreshCount();
+
+    private void RefreshCount()
+    {
+        if (countLabel == null) return;
+        int count = Mathf.Clamp(Mathf.Max(TrackedSpecies.Count(id => RevealManager.RevealedIds.Contains(id)), FieldGuideExperienceUI.CompletedPageCount), 0, 4);
+        countLabel.text = "Field Notes " + count + "/4";
+    }
+
+    private static Text MakeText(string name, Transform parent, string value, int size, Color color, Vector2 position, Vector2 dimensions, TextAnchor alignment)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+        var rect = go.GetComponent<RectTransform>(); rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = position; rect.sizeDelta = dimensions;
+        var text = go.GetComponent<Text>(); text.text = value; text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        text.fontSize = size; text.color = color; text.alignment = alignment; text.raycastTarget = false;
+        return text;
+    }
+
+    private static Color ColorHex(string value)
+    {
+        Color color; return ColorUtility.TryParseHtmlString(value, out color) ? color : Color.white;
+    }
+}
