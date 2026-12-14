@@ -7,7 +7,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
-/// <summary>Right-side field-guide drawer, clickable keyword groups, and top-left controls.</summary>
+/// <summary>Translucent field-guide overlay, clickable keyword groups, and top-left controls.</summary>
 public sealed class FieldGuidePresentation : MonoBehaviour
 {
     private static readonly string[] TrackedSpecies = { "robin_01", "raccoon_dog_01", "nuthatch_01", "badger_01" };
@@ -309,12 +309,12 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         Image panelImage = journalPanel.GetComponent<Image>();
         if (panelImage != null)
         {
-            panelImage.color = ColorHex("#181A20ED");
+            panelImage.color = ColorHex("#0B4E77B8");
             ApplyRounded(panelImage);
             Outline outline = panelImage.GetComponent<Outline>();
             if (outline == null) outline = panelImage.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0f, .82f, .72f, .20f);
-            outline.effectDistance = new Vector2(-1f, -1f);
+            outline.effectColor = new Color(.26f, .82f, 1f, .46f);
+            outline.effectDistance = new Vector2(2f, -2f);
             outline.useGraphicAlpha = true;
         }
 
@@ -322,7 +322,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             ? journalPanel.Find("Search Background").GetComponent<Image>() : null;
         if (searchBackground != null)
         {
-            searchBackground.color = ColorHex("#252A33");
+            searchBackground.color = ColorHex("#082F4BCF");
             ApplyRounded(searchBackground);
         }
         StyleButton(recordsButton, ColorHex("#24413F"), ColorHex("#00D2B8"));
@@ -394,7 +394,13 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private float PanelWidth()
     {
         float canvasWidth = canvasRect != null ? canvasRect.rect.width : Screen.width;
-        return Mathf.Min(850f, Mathf.Max(360f, canvasWidth * .44f));
+        return Mathf.Min(1450f, Mathf.Max(760f, canvasWidth * .90f));
+    }
+
+    private float PanelHeight()
+    {
+        float canvasHeight = canvasRect != null ? canvasRect.rect.height : Screen.height;
+        return Mathf.Min(820f, Mathf.Max(640f, canvasHeight * .88f));
     }
 
     private void RefreshRecords()
@@ -510,16 +516,23 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private static void ApplyCategoryPalette(Button button, int category, bool selected)
     {
         if (button == null) return;
-        Color accent = GetCategoryAccent(category);
-        Color idle = Color.Lerp(ColorHex("#181A20"), accent, .30f);
         ColorBlock colors = button.colors;
-        colors.normalColor = selected ? accent : idle;
-        colors.highlightedColor = Color.Lerp(accent, Color.white, .14f);
-        colors.selectedColor = colors.highlightedColor;
-        colors.pressedColor = Color.Lerp(accent, Color.black, .18f);
+        colors.normalColor = selected ? ColorHex("#55BCE9E8") : ColorHex("#247FB2C5");
+        colors.highlightedColor = ColorHex("#78D8F7F0");
+        colors.selectedColor = ColorHex("#78D8F7F0");
+        colors.pressedColor = ColorHex("#A2ECFFFF");
         button.colors = colors;
         Image image = button.GetComponent<Image>();
         if (image != null) image.color = Color.white;
+        Outline glow = button.GetComponent<Outline>();
+        if (selected && glow == null) glow = button.gameObject.AddComponent<Outline>();
+        if (glow != null)
+        {
+            glow.enabled = selected;
+            glow.effectColor = ColorHex("#65D9FFDE");
+            glow.effectDistance = new Vector2(3f, -3f);
+            glow.useGraphicAlpha = true;
+        }
     }
 
     private static void ApplyKeywordPalette(Button button, int category, bool selected)
@@ -547,7 +560,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             Button categoryButton = categoryRoot.GetChild(i).GetComponent<Button>();
             ApplyCategoryPalette(categoryButton, i, i == activeCategory);
             var label = categoryRoot.GetChild(i).GetComponentInChildren<Text>();
-            if (label != null) label.color = i == activeCategory ? ColorHex("#10171A") : Color.Lerp(GetCategoryAccent(i), Color.white, .35f);
+            if (label != null) label.color = i == activeCategory ? ColorHex("#F1FBFFFF") : ColorHex("#D2F1FCFF");
         }
 
         int columns = 4;
@@ -817,14 +830,14 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private void LayoutPanel()
     {
         if (journalPanel == null) return;
-        journalPanel.anchorMin = new Vector2(1f, 0f);
-        journalPanel.anchorMax = new Vector2(1f, 1f);
-        journalPanel.pivot = new Vector2(1f, 0.5f);
+        journalPanel.anchorMin = new Vector2(0.5f, 0.5f);
+        journalPanel.anchorMax = new Vector2(0.5f, 0.5f);
+        journalPanel.pivot = new Vector2(0.5f, 0.5f);
         journalPanel.anchoredPosition = new Vector2(transitionOffset, 0f);
-        journalPanel.sizeDelta = new Vector2(PanelWidth(), 0f);
+        journalPanel.sizeDelta = new Vector2(PanelWidth(), PanelHeight());
 
         float width = journalPanel.rect.width;
-        Place("Search Background", new Vector2(18f, -66f), new Vector2(width - 36f, 42f));
+        Place("Search Background", new Vector2(28f, -140f), new Vector2(width - 56f, 42f));
         float searchActionsY = activeCategory == 1 ? -414f : activeCategory == 3 ? -460f : -334f;
         float searchResultsY = activeCategory == 1 ? -456f : activeCategory == 3 ? -500f : -376f;
         float statusY = activeCategory == 1 ? -594f : activeCategory == 3 ? -616f : -514f;
@@ -834,9 +847,25 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         Place("Compact Search Results", new Vector2(18f, searchResultsY), new Vector2(width - 36f, activeCategory == 3 ? 108f : 132f));
         Place("Identification Status", new Vector2(18f, statusY), new Vector2(width - 36f, 40f));
         Place("Add Species Button", new Vector2(18f, addSpeciesY), new Vector2(width - 36f, 38f));
-        Place("Close Journal Button", new Vector2(width - 54f, -14f), new Vector2(38f, 38f));
-        Place("Objective", new Vector2(18f, -14f), new Vector2(width - 245f, 36f));
-        Place("Discoveries", new Vector2(18f, -46f), new Vector2(width - 36f, 24f));
+        Place("Close Journal Button", new Vector2(width - 30f, -20f), new Vector2(38f, 38f));
+        Place("Objective", Vector2.zero, new Vector2(width - 300f, 42f));
+        Transform objective = journalPanel.Find("Objective");
+        if (objective != null)
+        {
+            RectTransform titleRect = objective as RectTransform;
+            titleRect.anchorMin = titleRect.anchorMax = new Vector2(0.5f, 1f);
+            titleRect.pivot = new Vector2(0.5f, 1f);
+            titleRect.anchoredPosition = new Vector2(0f, -18f);
+            Text title = objective.GetComponent<Text>();
+            if (title != null) { title.alignment = TextAnchor.MiddleCenter; title.fontSize = 26; }
+        }
+        Place("Discoveries", new Vector2(width - 210f, -24f), new Vector2(170f, 28f));
+        Transform discoveryCount = journalPanel.Find("Discoveries");
+        if (discoveryCount != null)
+        {
+            Text countText = discoveryCount.GetComponent<Text>();
+            if (countText != null) countText.alignment = TextAnchor.MiddleRight;
+        }
 
         RectTransform search = journalPanel.Find("Search Background") as RectTransform;
         if (search != null)
@@ -850,13 +879,13 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         }
         if (categoryRoot != null)
         {
-            float gap = 5f, buttonWidth = (width - 36f - gap * 3f) / 4f;
-            categoryRoot.anchoredPosition = new Vector2(18f, -118f);
+            float gap = 10f, buttonWidth = (width - 56f - gap * (Categories.Length - 1)) / Categories.Length;
+            categoryRoot.anchoredPosition = new Vector2(28f, -82f);
             for (int i = 0; i < categoryRoot.childCount; i++)
             {
                 var rect = categoryRoot.GetChild(i) as RectTransform;
-                rect.anchoredPosition = new Vector2((i % 4) * (buttonWidth + gap), -(i / 4) * 36f);
-                rect.sizeDelta = new Vector2(buttonWidth, 32f);
+                rect.anchoredPosition = new Vector2(i * (buttonWidth + gap), 0f);
+                rect.sizeDelta = new Vector2(buttonWidth, 44f);
                 var label = rect.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
             }
         }
@@ -876,7 +905,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
                 var label = rect.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
             }
         }
-        if (guideHeader != null) guideHeader.text = "생태 및 관찰 도감";
+        if (guideHeader != null) { guideHeader.text = "관찰 기록 등록"; guideHeader.alignment = TextAnchor.MiddleCenter; }
         if (recordsButton != null)
         {
             var r = recordsButton.GetComponent<RectTransform>(); r.anchorMin = r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(1f, 1f); r.anchoredPosition = new Vector2(-106f, -14f); r.sizeDelta = new Vector2(142f, 34f);
