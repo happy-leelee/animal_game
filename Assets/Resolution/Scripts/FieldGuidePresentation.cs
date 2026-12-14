@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -10,7 +9,6 @@ using UnityEngine.UI;
 /// <summary>Translucent field-guide overlay, clickable keyword groups, and top-left controls.</summary>
 public sealed class FieldGuidePresentation : MonoBehaviour
 {
-    private static readonly string[] TrackedSpecies = { "robin_01", "raccoon_dog_01", "nuthatch_01", "badger_01" };
     private static readonly string[] Categories = { "분류", "색깔", "크기", "흔적 특징", "서식 공간" };
     private static readonly string[] SizeOptions = { "작음", "중간", "큼" };
     private static readonly string[] HabitatOptions = { "큰나무", "덤불", "땅속굴", "물가", "해안" };
@@ -27,8 +25,15 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private static FieldGuidePresentation instance;
     private static Sprite roundedSprite;
     private static Texture2D roundedTexture;
+    private static Sprite octagonSprite;
+    private static Texture2D octagonTexture;
+    private static readonly Dictionary<int, Sprite> octagonVariants = new Dictionary<int, Sprite>();
+    private static readonly Dictionary<int, Texture2D> octagonVariantTextures = new Dictionary<int, Texture2D>();
+    private static Font codexFont;
     private RectTransform canvasRect;
     private CanvasGroup panelCanvasGroup;
+    private RectTransform techFrameRoot;
+    private Canvas overlayCanvas;
     private Button searchButton;
     private Button resetButton;
     private bool opening;
@@ -38,9 +43,17 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private float transitionFromOffset;
     private float transitionTargetOffset;
     private const float TransitionDuration = 0.22f;
+    private static readonly Vector2 NotesPanelExpandedSize = new Vector2(400f, 300f);
+    private static readonly Vector2 NotesPanelCollapsedSize = new Vector2(44f, 36f);
 
     public static bool IsAvailable => instance != null;
     public static Sprite RoundedPanelSprite { get { EnsureRoundedSprite(); return roundedSprite; } }
+    public static Sprite OctagonalButtonSprite { get { EnsureOctagonSprite(); return octagonSprite; } }
+    public static Sprite OctagonalButtonSpriteForHeight(float height)
+    {
+        int cut = Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(20f, height) * 10f / 44f), 4, 18);
+        return GetOctagonSprite(cut);
+    }
 
     public static void SetGuideOpen(bool open)
     {
@@ -51,9 +64,14 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private RectTransform keywordRoot;
     private InputField searchField;
     private Text guideHeader;
-    private GameObject iconButton;
     private Button panelTabButton;
-    private Text countLabel;
+    private GameObject topLeftControls;
+    private RectTransform topLeftControlsRect;
+    private GameObject topLeftControlsBody;
+    private GameObject topLeftControlsGlow;
+    private Text topLeftCollapseGlyph;
+    private RectTransform topLeftToggleRect;
+    private bool topLeftControlsCollapsed;
     private int activeCategory;
     private readonly HashSet<string> selectedKeywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private Button recordsButton;
@@ -88,32 +106,56 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         if (searchField == null)
             searchField = journalPanel.GetComponentsInChildren<InputField>(true).FirstOrDefault();
         if (searchField == null) return;
+        if (searchBackground != null) searchBackground.gameObject.SetActive(false);
+        Font interfaceFont = GetCodexFont();
+        if (interfaceFont != null)
+            foreach (Text text in journalPanel.GetComponentsInChildren<Text>(true))
+                if (text != null) text.font = interfaceFont;
+
+        Canvas rootCanvas = GetComponentInParent<Canvas>();
+        if (rootCanvas != null)
+        {
+            overlayCanvas = journalPanel.GetComponent<Canvas>();
+            if (overlayCanvas == null) overlayCanvas = journalPanel.gameObject.AddComponent<Canvas>();
+            int highestCanvasOrder = rootCanvas.sortingOrder;
+            foreach (Canvas canvas in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+                if (canvas != null && canvas != overlayCanvas) highestCanvasOrder = Mathf.Max(highestCanvasOrder, canvas.sortingOrder);
+            overlayCanvas.overrideSorting = true;
+            overlayCanvas.sortingOrder = highestCanvasOrder + 10;
+            if (journalPanel.GetComponent<GraphicRaycaster>() == null)
+                journalPanel.gameObject.AddComponent<GraphicRaycaster>();
+        }
 
         BuildTopLeftNotes();
-        BuildGuideIcon();
+        BuildGuideCloseTab();
         BuildKeywordControls();
+        BuildTechFrame();
         BuildRecordsPanel();
-        if (GetComponent<FieldGuideExperienceUI>() == null)
-            gameObject.AddComponent<FieldGuideExperienceUI>();
         LayoutPanel();
         StyleQuickPanel();
         transitionOffset = PanelWidth();
         transitionFromOffset = transitionTargetOffset = transitionOffset;
         LayoutPanel();
-        RefreshCount();
-        RevealManager.OnIdRevealed += OnSpeciesRevealed;
         ObservationDatabase.RecordsChanged += OnRecordsChanged;
     }
 
     private void OnDestroy()
     {
-        RevealManager.OnIdRevealed -= OnSpeciesRevealed;
         ObservationDatabase.RecordsChanged -= OnRecordsChanged;
+        FieldEvidenceBook.SetOpenButtonVisible(true);
         if (instance == this) instance = null;
         if (roundedSprite != null) Destroy(roundedSprite);
         if (roundedTexture != null) Destroy(roundedTexture);
+        if (octagonSprite != null) Destroy(octagonSprite);
+        if (octagonTexture != null) Destroy(octagonTexture);
+        foreach (Sprite sprite in octagonVariants.Values) if (sprite != null) Destroy(sprite);
+        foreach (Texture2D texture in octagonVariantTextures.Values) if (texture != null) Destroy(texture);
+        octagonVariants.Clear();
+        octagonVariantTextures.Clear();
         roundedSprite = null;
         roundedTexture = null;
+        octagonSprite = null;
+        octagonTexture = null;
     }
 
     private void Transition(bool open)
@@ -125,13 +167,14 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         transitionTargetOffset = open ? 0f : PanelWidth();
         if (open)
         {
+            FieldEvidenceBook.SetOpenButtonVisible(false);
+            if (topLeftControls != null) topLeftControls.SetActive(false);
             journalPanel.gameObject.SetActive(true);
             journalPanel.SetAsLastSibling();
             panelCanvasGroup.interactable = true;
             panelCanvasGroup.blocksRaycasts = true;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-            if (iconButton != null) iconButton.SetActive(false);
             if (panelTabButton != null) panelTabButton.gameObject.SetActive(true);
         }
         else if (panelCanvasGroup != null)
@@ -160,7 +203,8 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         if (t >= 1f && !opening)
         {
             journalPanel.gameObject.SetActive(false);
-            if (iconButton != null) iconButton.SetActive(true);
+            FieldEvidenceBook.SetOpenButtonVisible(true);
+            if (topLeftControls != null) topLeftControls.SetActive(true);
             if (!ExplorerHud.IsExpanded && !FieldGuideExperienceUI.IsOpen && !FieldEvidenceBook.IsOpen && !FieldObservationUI.IsOpen && !ObservationUI.IsOpen)
             {
                 Cursor.lockState = CursorLockMode.Locked;
@@ -211,31 +255,181 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private void BuildTopLeftNotes()
     {
         var panel = new GameObject("Field Notes Controls", typeof(RectTransform), typeof(Image));
-        var rect = panel.GetComponent<RectTransform>(); rect.SetParent(transform, false);
-        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
-        rect.anchoredPosition = new Vector2(24f, -22f); rect.sizeDelta = new Vector2(570f, 250f);
-        var image = panel.GetComponent<Image>(); image.color = new Color(0.10f, 0.16f, 0.14f, 0.84f); image.raycastTarget = false;
-        countLabel = MakeText("Field Notes Count", rect, "Field Notes 0/4", 21, ColorHex("#F7EBD2"), new Vector2(16f, -10f), new Vector2(538f, 30f), TextAnchor.MiddleLeft);
-        var controls = MakeText("Field Notes Controls", rect,
-            "방향키: 이동\n마우스: 시점 바꾸기\nQ: Evidence 열기\nSpace-bar: 사진 찍기\nB: 쌍안경 관찰\nP: 도감 열기",
-            16, ColorHex("#F7EBD2"), new Vector2(16f, -48f), new Vector2(538f, 190f), TextAnchor.UpperLeft);
-        controls.horizontalOverflow = HorizontalWrapMode.Wrap;
+        topLeftControls = panel;
+        topLeftControlsRect = panel.GetComponent<RectTransform>();
+        topLeftControlsRect.SetParent(transform, false);
+        topLeftControlsRect.anchorMin = topLeftControlsRect.anchorMax = new Vector2(0f, 1f);
+        topLeftControlsRect.pivot = new Vector2(0f, 1f);
+        topLeftControlsRect.anchoredPosition = new Vector2(28f, -84f);
+        topLeftControlsRect.sizeDelta = NotesPanelExpandedSize;
+
+        Image image = panel.GetComponent<Image>();
+        image.color = ColorHex("#031629F2");
+        image.raycastTarget = false;
+        ApplyOctagonal(image);
+        Outline outline = panel.AddComponent<Outline>();
+        outline.effectColor = ColorHex("#43D8F2E8");
+        outline.effectDistance = new Vector2(2f, -2f);
+        outline.useGraphicAlpha = true;
+
+        AddNotesFrameGlow(panel.transform as RectTransform);
+        AddNotesFrameDetails(topLeftControlsRect);
+
+        GameObject toggleObject = new GameObject("Field Notes Collapse Toggle", typeof(RectTransform), typeof(Image), typeof(Button));
+        RectTransform toggleRect = toggleObject.GetComponent<RectTransform>();
+        topLeftToggleRect = toggleRect;
+        toggleRect.SetParent(topLeftControlsRect, false);
+        toggleRect.anchorMin = toggleRect.anchorMax = new Vector2(1f, 1f);
+        toggleRect.pivot = new Vector2(1f, 1f);
+        toggleRect.anchoredPosition = new Vector2(-12f, -10f);
+        toggleRect.sizeDelta = new Vector2(34f, 30f);
+        Image toggleImage = toggleObject.GetComponent<Image>();
+        toggleImage.color = ColorHex("#075681E8");
+        toggleImage.raycastTarget = true;
+        ApplyOctagonal(toggleImage);
+        Button toggleButton = toggleObject.GetComponent<Button>();
+        toggleButton.targetGraphic = toggleImage;
+        ColorBlock toggleColors = toggleButton.colors;
+        toggleColors.normalColor = Color.white;
+        toggleColors.highlightedColor = ColorHex("#A3EEFF");
+        toggleColors.pressedColor = ColorHex("#66DDF6");
+        toggleButton.colors = toggleColors;
+        topLeftCollapseGlyph = MakeText("Field Notes Collapse Glyph", toggleRect, "⌃", 22, ColorHex("#F2FAFF"), Vector2.zero, toggleRect.sizeDelta, TextAnchor.MiddleCenter);
+        topLeftCollapseGlyph.rectTransform.anchorMin = Vector2.zero;
+        topLeftCollapseGlyph.rectTransform.anchorMax = Vector2.one;
+        topLeftCollapseGlyph.rectTransform.pivot = new Vector2(.5f, .5f);
+        topLeftCollapseGlyph.rectTransform.offsetMin = topLeftCollapseGlyph.rectTransform.offsetMax = Vector2.zero;
+        topLeftCollapseGlyph.raycastTarget = false;
+        toggleButton.onClick.AddListener(ToggleTopLeftControls);
+
+        topLeftControlsBody = new GameObject("Field Notes Instruction Rows", typeof(RectTransform));
+        RectTransform bodyRect = topLeftControlsBody.GetComponent<RectTransform>();
+        bodyRect.SetParent(topLeftControlsRect, false);
+        bodyRect.anchorMin = bodyRect.anchorMax = new Vector2(0f, 1f);
+        bodyRect.pivot = new Vector2(0f, 1f);
+        bodyRect.anchoredPosition = Vector2.zero;
+        bodyRect.sizeDelta = NotesPanelExpandedSize;
+
+        string[] keys = { "방향키", "마우스", "Q", "SPACE", "B", "P" };
+        string[] descriptions = { "이동", "시점 바꾸기", "증거 수첩 열기", "사진 찍기", "쌍안경 관찰", "도감 열기" };
+        for (int i = 0; i < keys.Length; i++)
+        {
+            float y = 58f + i * 38f;
+            AddNotesKeycap(bodyRect, keys[i], y, i < 2 ? 98f : 80f);
+            MakeText("Field Notes Instruction " + i, bodyRect, descriptions[i], 16,
+                ColorHex("#F0F2F5"), new Vector2(132f, -y), new Vector2(246f, 30f), TextAnchor.MiddleLeft);
+            if (i < keys.Length - 1)
+                AddNotesDecoration(bodyRect, "Instruction Separator " + i,
+                    new Vector2(18f, -(y + 35f)), new Vector2(364f, 1f), ColorHex("#8DD7E66B"));
+        }
     }
 
-    private void BuildGuideIcon()
+    private static void AddNotesKeycap(Transform parent, string label, float y, float width)
     {
-        var buttonObject = new GameObject("Field Guide Dot", typeof(RectTransform), typeof(Image), typeof(Button));
-        var rect = buttonObject.GetComponent<RectTransform>(); rect.SetParent(transform, false);
-        rect.anchorMin = rect.anchorMax = new Vector2(1f, 0.5f); rect.pivot = new Vector2(1f, 0.5f);
-        rect.anchoredPosition = new Vector2(-4f, 0f); rect.sizeDelta = new Vector2(48f, 76f);
-        var image = buttonObject.GetComponent<Image>(); image.color = ColorHex("#181A20EC"); image.raycastTarget = true;
-        var button = buttonObject.GetComponent<Button>(); button.targetGraphic = image;
-        button.onClick.AddListener(OpenGuide);
-        ApplyRounded(image);
-        var dot = MakeText("Guide Dot", rect, "V\n›", 18, ColorHex("#00D2B8"), Vector2.zero, rect.sizeDelta, TextAnchor.MiddleCenter);
-        dot.raycastTarget = false;
-        iconButton = buttonObject;
+        GameObject keycap = new GameObject("Field Notes Keycap " + label, typeof(RectTransform), typeof(Image), typeof(Outline));
+        RectTransform rect = keycap.GetComponent<RectTransform>();
+        rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = new Vector2(18f, -y);
+        rect.sizeDelta = new Vector2(width, 30f);
+        Image image = keycap.GetComponent<Image>();
+        image.color = ColorHex("#064A74E8");
+        image.raycastTarget = false;
+        ApplyOctagonal(image);
+        Outline outline = keycap.GetComponent<Outline>();
+        outline.effectColor = ColorHex("#23C9F5E0");
+        outline.effectDistance = new Vector2(1.5f, -1.5f);
+        outline.useGraphicAlpha = true;
+        Text keyText = MakeText("Keycap Label", rect, label, label == "SPACE" ? 13 : 14,
+            ColorHex("#F1FAFF"), Vector2.zero, rect.sizeDelta, TextAnchor.MiddleCenter);
+        keyText.rectTransform.anchorMin = Vector2.zero;
+        keyText.rectTransform.anchorMax = Vector2.one;
+        keyText.rectTransform.offsetMin = keyText.rectTransform.offsetMax = Vector2.zero;
+    }
 
+    private void AddNotesFrameGlow(RectTransform panelRect)
+    {
+        if (panelRect == null || panelRect.parent == null) return;
+        GameObject glowObject = new GameObject("Field Notes Cyan Frame Glow", typeof(RectTransform), typeof(Image));
+        topLeftControlsGlow = glowObject;
+        RectTransform glowRect = glowObject.GetComponent<RectTransform>();
+        glowRect.SetParent(panelRect.parent, false);
+        glowRect.anchorMin = glowRect.anchorMax = panelRect.anchorMin;
+        glowRect.pivot = panelRect.pivot;
+        glowRect.anchoredPosition = panelRect.anchoredPosition;
+        glowRect.sizeDelta = NotesPanelExpandedSize + new Vector2(8f, 8f);
+        Image glow = glowObject.GetComponent<Image>();
+        glow.sprite = OctagonalButtonSpriteForHeight(NotesPanelExpandedSize.y);
+        glow.type = Image.Type.Sliced;
+        glow.color = ColorHex("#087DAA50");
+        glow.raycastTarget = false;
+        glowRect.SetSiblingIndex(panelRect.GetSiblingIndex());
+    }
+
+    private static void AddNotesFrameDetails(RectTransform panelRect)
+    {
+        Color bright = ColorHex("#38D7F5E8");
+        Color dim = ColorHex("#178AB9B8");
+
+        AddNotesDecoration(panelRect, "Frame Top Left Horizontal", new Vector2(14f, -12f), new Vector2(25f, 2f), bright);
+        AddNotesDecoration(panelRect, "Frame Top Left Vertical", new Vector2(14f, -12f), new Vector2(2f, 22f), bright);
+        AddNotesDecoration(panelRect, "Frame Bottom Left Horizontal", new Vector2(14f, -286f), new Vector2(25f, 2f), dim);
+        AddNotesDecoration(panelRect, "Frame Bottom Left Vertical", new Vector2(14f, -266f), new Vector2(2f, 22f), dim);
+        AddNotesDecoration(panelRect, "Frame Bottom Right Horizontal", new Vector2(361f, -286f), new Vector2(25f, 2f), bright);
+        AddNotesDecoration(panelRect, "Frame Bottom Right Vertical", new Vector2(384f, -266f), new Vector2(2f, 22f), bright);
+
+        for (int i = 0; i < 3; i++)
+        {
+            RectTransform topSlash = AddNotesDecoration(panelRect, "Frame Top Slashes " + i,
+                new Vector2(48f + i * 8f, -15f), new Vector2(3f, 10f), bright);
+            topSlash.localRotation = Quaternion.Euler(0f, 0f, 35f);
+            RectTransform bottomSlash = AddNotesDecoration(panelRect, "Frame Bottom Slashes " + i,
+                new Vector2(358f + i * 8f, -275f), new Vector2(3f, 10f), bright);
+            bottomSlash.localRotation = Quaternion.Euler(0f, 0f, 35f);
+        }
+    }
+
+    private static RectTransform AddNotesDecoration(Transform parent, string objectName, Vector2 position, Vector2 size, Color color)
+    {
+        GameObject decoration = new GameObject(objectName, typeof(RectTransform), typeof(Image));
+        RectTransform rect = decoration.GetComponent<RectTransform>();
+        rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = position;
+        rect.sizeDelta = size;
+        Image image = decoration.GetComponent<Image>();
+        image.color = color;
+        image.raycastTarget = false;
+        return rect;
+    }
+
+    private void ToggleTopLeftControls()
+    {
+        topLeftControlsCollapsed = !topLeftControlsCollapsed;
+        if (topLeftControlsGlow != null) topLeftControlsGlow.SetActive(!topLeftControlsCollapsed);
+        if (topLeftControlsRect != null)
+            topLeftControlsRect.sizeDelta = topLeftControlsCollapsed ? NotesPanelCollapsedSize : NotesPanelExpandedSize;
+        if (topLeftControlsRect != null)
+        {
+            Image panelImage = topLeftControlsRect.GetComponent<Image>();
+            if (panelImage != null) panelImage.enabled = !topLeftControlsCollapsed;
+            Outline outline = topLeftControlsRect.GetComponent<Outline>();
+            if (outline != null) outline.enabled = !topLeftControlsCollapsed;
+            for (int i = 0; i < topLeftControlsRect.childCount; i++)
+            {
+                Transform child = topLeftControlsRect.GetChild(i);
+                if (topLeftToggleRect != null && child == topLeftToggleRect) continue;
+                child.gameObject.SetActive(!topLeftControlsCollapsed);
+            }
+        }
+        if (topLeftControlsBody != null) topLeftControlsBody.SetActive(!topLeftControlsCollapsed);
+        if (topLeftCollapseGlyph != null) topLeftCollapseGlyph.text = topLeftControlsCollapsed ? "⌄" : "⌃";
+    }
+
+    private void BuildGuideCloseTab()
+    {
         panelTabButton = MakeButton("Quick Guide Edge Toggle", journalPanel, "‹");
         RectTransform tabRect = panelTabButton.GetComponent<RectTransform>();
         tabRect.anchorMin = tabRect.anchorMax = new Vector2(0f, .5f); tabRect.pivot = new Vector2(1f, .5f);
@@ -267,6 +461,86 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         searchButton.onClick.AddListener(TransitionSearch);
         resetButton.onClick.AddListener(ResetSearch);
         ShowCategory(0);
+    }
+
+    private void BuildTechFrame()
+    {
+        if (journalPanel == null || techFrameRoot != null) return;
+        techFrameRoot = new GameObject("Field Guide Circuit Frame", typeof(RectTransform)).GetComponent<RectTransform>();
+        techFrameRoot.SetParent(journalPanel, false);
+        techFrameRoot.anchorMin = Vector2.zero;
+        techFrameRoot.anchorMax = Vector2.one;
+        techFrameRoot.offsetMin = Vector2.zero;
+        techFrameRoot.offsetMax = Vector2.zero;
+        techFrameRoot.SetAsFirstSibling();
+
+        Color outer = ColorHex("#48D8F2B8");
+        Color inner = ColorHex("#31BBDDA0");
+        // Thin, interrupted rails echo the reference's layered circuit frame.
+        AddFrameHorizontal("Top rail left", .045f, .035f, .38f, 1.4f, outer);
+        AddFrameHorizontal("Top rail right", .62f, .035f, .955f, 1.4f, outer);
+        AddFrameHorizontal("Top inner trace left", .06f, .052f, .34f, 1f, inner);
+        AddFrameHorizontal("Top inner trace right", .66f, .052f, .94f, 1f, inner);
+        AddFrameHorizontal("Bottom rail left", .045f, .965f, .40f, 1.4f, outer);
+        AddFrameHorizontal("Bottom rail right", .60f, .965f, .955f, 1.4f, outer);
+        AddFrameHorizontal("Bottom inner trace left", .06f, .948f, .36f, 1f, inner);
+        AddFrameHorizontal("Bottom inner trace right", .64f, .948f, .94f, 1f, inner);
+        AddFrameVertical("Left rail upper", .04f, .09f, .42f, 1.4f, outer);
+        AddFrameVertical("Left rail lower", .04f, .58f, .91f, 1.4f, outer);
+        AddFrameVertical("Left inner trace upper", .055f, .12f, .39f, 1f, inner);
+        AddFrameVertical("Left inner trace lower", .055f, .61f, .88f, 1f, inner);
+        AddFrameVertical("Right rail upper", .96f, .09f, .42f, 1.4f, outer);
+        AddFrameVertical("Right rail lower", .96f, .58f, .91f, 1.4f, outer);
+        AddFrameVertical("Right inner trace upper", .945f, .12f, .39f, 1f, inner);
+        AddFrameVertical("Right inner trace lower", .945f, .61f, .88f, 1f, inner);
+
+        AddFrameNode("Top node left", .24f, .035f, 5f, ColorHex("#53DFF4D8"));
+        AddFrameNode("Top node right", .77f, .052f, 4f, ColorHex("#53DFF4C8"));
+        AddFrameNode("Left node", .04f, .52f, 5f, ColorHex("#53DFF4D8"));
+        AddFrameNode("Right node", .96f, .48f, 5f, ColorHex("#53DFF4D8"));
+        AddFrameNode("Bottom node", .39f, .965f, 5f, ColorHex("#53DFF4D8"));
+        AddFrameHorizontal("Upper right micro trace", .80f, .075f, .90f, 1f, inner);
+        AddFrameHorizontal("Lower left micro trace", .10f, .925f, .20f, 1f, inner);
+    }
+
+    private void AddFrameHorizontal(string name, float left, float top, float right, float thickness, Color color)
+    {
+        Image image = CreateFrameElement(name, color);
+        RectTransform rect = image.rectTransform;
+        rect.anchorMin = new Vector2(left, 1f - top);
+        rect.anchorMax = new Vector2(right, 1f - top);
+        rect.offsetMin = new Vector2(0f, -thickness * .5f);
+        rect.offsetMax = new Vector2(0f, thickness * .5f);
+    }
+
+    private void AddFrameVertical(string name, float x, float top, float bottom, float thickness, Color color)
+    {
+        Image image = CreateFrameElement(name, color);
+        RectTransform rect = image.rectTransform;
+        rect.anchorMin = new Vector2(x, 1f - bottom);
+        rect.anchorMax = new Vector2(x, 1f - top);
+        rect.offsetMin = new Vector2(-thickness * .5f, 0f);
+        rect.offsetMax = new Vector2(thickness * .5f, 0f);
+    }
+
+    private void AddFrameNode(string name, float x, float y, float size, Color color)
+    {
+        Image image = CreateFrameElement(name, color);
+        RectTransform rect = image.rectTransform;
+        rect.anchorMin = rect.anchorMax = new Vector2(x, 1f - y);
+        rect.pivot = new Vector2(.5f, .5f);
+        rect.sizeDelta = new Vector2(size, size);
+    }
+
+    private Image CreateFrameElement(string name, Color color)
+    {
+        GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        RectTransform rect = go.GetComponent<RectTransform>();
+        rect.SetParent(techFrameRoot, false);
+        Image image = go.GetComponent<Image>();
+        image.color = color;
+        image.raycastTarget = false;
+        return image;
     }
 
     private void BuildRecordsPanel()
@@ -309,8 +583,8 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         Image panelImage = journalPanel.GetComponent<Image>();
         if (panelImage != null)
         {
-            panelImage.color = ColorHex("#0B4E77B8");
-            ApplyRounded(panelImage);
+            panelImage.color = ColorHex("#0B4E7760");
+            ApplyOctagonal(panelImage);
             Outline outline = panelImage.GetComponent<Outline>();
             if (outline == null) outline = panelImage.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(.26f, .82f, 1f, .46f);
@@ -326,8 +600,8 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             ApplyRounded(searchBackground);
         }
         StyleButton(recordsButton, ColorHex("#24413F"), ColorHex("#00D2B8"));
-        StyleButton(searchButton, ColorHex("#303640"), ColorHex("#00D2B8"));
-        StyleButton(resetButton, ColorHex("#303640"), ColorHex("#FFB800"));
+        StyleButton(searchButton, ColorHex("#303640"), ColorHex("#00D2B8"), true);
+        StyleButton(resetButton, ColorHex("#303640"), ColorHex("#FFB800"), true);
         StyleButton(recordsCloseButton, ColorHex("#303640"), ColorHex("#00D2B8"));
         StyleButton(panelTabButton, ColorHex("#20252D"), ColorHex("#00D2B8"));
         if (guideHeader != null) guideHeader.color = ColorHex("#F0F2F5");
@@ -344,11 +618,15 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         RefreshRecords();
     }
 
-    private static void StyleButton(Button button, Color normal, Color highlight)
+    private static void StyleButton(Button button, Color normal, Color highlight, bool octagonal = true)
     {
         if (button == null) return;
         Image image = button.GetComponent<Image>();
-        if (image != null) { image.color = normal; ApplyRounded(image); }
+        if (image != null)
+        {
+            image.color = normal;
+            if (octagonal) ApplyOctagonalButton(image); else ApplyRounded(image);
+        }
         ColorBlock colors = button.colors;
         colors.normalColor = Color.white;
         colors.highlightedColor = new Color(highlight.r, highlight.g, highlight.b, .9f);
@@ -366,6 +644,68 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         EnsureRoundedSprite();
         image.sprite = roundedSprite;
         image.type = Image.Type.Sliced;
+    }
+
+    private static void ApplyOctagonal(Image image)
+    {
+        if (image == null) return;
+        EnsureOctagonSprite();
+        image.sprite = octagonSprite;
+        image.type = Image.Type.Sliced;
+    }
+
+    private static void ApplyOctagonalButton(Image image)
+    {
+        if (image == null) return;
+        float height = image.rectTransform.rect.height > 0f ? image.rectTransform.rect.height : image.rectTransform.sizeDelta.y;
+        image.sprite = OctagonalButtonSpriteForHeight(height);
+        // 9-slicing preserves the corner bevel size so wide buttons keep long,
+        // straight top and bottom edges instead of stretched diagonal corners.
+        image.type = Image.Type.Sliced;
+    }
+
+    private static void EnsureOctagonSprite()
+    {
+        if (octagonSprite != null) return;
+        octagonSprite = CreateOctagonSprite(10, out octagonTexture);
+        octagonSprite.name = "Field Guide Octagonal Button";
+    }
+
+    private static Sprite GetOctagonSprite(int cut)
+    {
+        if (cut == 10) { EnsureOctagonSprite(); return octagonSprite; }
+        if (octagonVariants.TryGetValue(cut, out Sprite cached)) return cached;
+        Sprite sprite = CreateOctagonSprite(cut, out Texture2D texture);
+        sprite.name = "Field Guide Octagonal Button " + cut;
+        octagonVariants.Add(cut, sprite);
+        octagonVariantTextures.Add(cut, texture);
+        return sprite;
+    }
+
+    private static Sprite CreateOctagonSprite(int cut, out Texture2D texture)
+    {
+        const int size = 64;
+        texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        texture.name = "Field Guide Octagonal Button Texture " + cut;
+        texture.filterMode = FilterMode.Bilinear;
+        texture.wrapMode = TextureWrapMode.Clamp;
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float px = x + .5f;
+            float py = y + .5f;
+            float outside = Mathf.Max(
+                cut - (px + size - py),
+                cut - (size - px + size - py),
+                cut - (px + py),
+                cut - (size - px + py));
+            float alpha = 1f - Mathf.Clamp01(outside);
+            texture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+        }
+        texture.Apply(false, true);
+        return Sprite.Create(texture, new Rect(0f, 0f, size, size),
+            new Vector2(.5f, .5f), size, 0, SpriteMeshType.FullRect,
+            new Vector4(cut, cut, cut, cut));
     }
 
     private static void EnsureRoundedSprite()
@@ -394,7 +734,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private float PanelWidth()
     {
         float canvasWidth = canvasRect != null ? canvasRect.rect.width : Screen.width;
-        return Mathf.Min(1450f, Mathf.Max(760f, canvasWidth * .90f));
+        return Mathf.Max(360f, canvasWidth * .96f);
     }
 
     private float PanelHeight()
@@ -477,15 +817,12 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     {
         if (record == null || string.IsNullOrWhiteSpace(record.targetId)) return;
         if (RevealManager.Instance != null) RevealManager.Instance.SetIdentificationTarget(record.targetId);
-        ExplorerHud.SetCodexPanelOpen(false);
         ToggleRecords();
-        Transition(false);
-        FieldGuideExperienceUI.OpenWithSpecies(record.targetId);
     }
 
     private void OnRecordsChanged()
     {
-        RefreshCount(); RefreshRecords(); ShowCategory(activeCategory);
+        RefreshRecords(); ShowCategory(activeCategory);
         InvalidateSearchResults();
     }
 
@@ -517,9 +854,9 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     {
         if (button == null) return;
         ColorBlock colors = button.colors;
-        colors.normalColor = selected ? ColorHex("#55BCE9E8") : ColorHex("#247FB2C5");
-        colors.highlightedColor = ColorHex("#78D8F7F0");
-        colors.selectedColor = ColorHex("#78D8F7F0");
+        colors.normalColor = selected ? ColorHex("#55BCE9D9") : ColorHex("#247FB2A8");
+        colors.highlightedColor = ColorHex("#78D8F7EB");
+        colors.selectedColor = ColorHex("#78D8F7EB");
         colors.pressedColor = ColorHex("#A2ECFFFF");
         button.colors = colors;
         Image image = button.GetComponent<Image>();
@@ -548,6 +885,19 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         button.colors = colors;
         Image image = button.GetComponent<Image>();
         if (image != null) image.color = Color.white;
+        ApplyKeywordGlow(button, selected);
+    }
+
+    private static void ApplyKeywordGlow(Button button, bool selected)
+    {
+        if (button == null) return;
+        Outline glow = button.GetComponent<Outline>();
+        if (selected && glow == null) glow = button.gameObject.AddComponent<Outline>();
+        if (glow == null) return;
+        glow.enabled = selected;
+        glow.effectColor = ColorHex("#65D9FFDE");
+        glow.effectDistance = new Vector2(3f, -3f);
+        glow.useGraphicAlpha = true;
     }
 
     private void ShowCategory(int category)
@@ -585,16 +935,16 @@ public sealed class FieldGuidePresentation : MonoBehaviour
 
     private void ShowColorPicker()
     {
-        MakeText("Color Picker Label", keywordRoot, "동물의 주요 색들이 어땠나요?", 18, ColorHex("#E4E8EE"),
-            new Vector2(0f, 0f), new Vector2(430f, 30f), TextAnchor.MiddleLeft);
         colorSelectionCount = MakeText("Color Selection Count", keywordRoot,
             "최대 3개까지 선택하세요 (" + selectedColors.Count + "/3)", 13, ColorHex("#B7C0CA"),
-            new Vector2(0f, -30f), new Vector2(430f, 24f), TextAnchor.MiddleLeft);
+            new Vector2(0f, -8f), new Vector2(430f, 24f), TextAnchor.MiddleLeft);
 
         string[] labels = ColorLabels;
         string[] tokens = ColorTokens;
         float gap = 8f;
-        float cellWidth = Mathf.Max(92f, (PanelWidth() - 56f - gap * 2f) / 3f);
+        float cellWidth = Mathf.Max(48f, (PanelWidth() - 56f - gap * 2f) / 6f);
+        float colorRowWidth = 6f * cellWidth + 5f * gap;
+        float colorStartX = (PanelWidth() - colorRowWidth) * .5f - keywordRoot.anchoredPosition.x;
         for (int i = 0; i < labels.Length; i++)
         {
             int index = i;
@@ -604,20 +954,22 @@ public sealed class FieldGuidePresentation : MonoBehaviour
                 new Vector2(0f, 1f), new Vector2(0f, 1f), () => ToggleColorChoice(tokens[index]),
                 selected ? ColorHex("#43564F") : ColorHex("#252A30"), Color.white, 12);
             RectTransform tileRect = tile.GetComponent<RectTransform>();
-            tileRect.anchoredPosition = new Vector2((index % 3) * (cellWidth + gap), -52f - (index / 3) * 55f);
-            tileRect.sizeDelta = new Vector2(cellWidth, 50f);
+            int row = index / 6;
+            int rowCount = Mathf.Min(6, labels.Length - row * 6);
+            float rowOffset = (6f - rowCount) * (cellWidth + gap) * .5f;
+            tileRect.anchoredPosition = new Vector2(colorStartX + rowOffset + (index % 6) * (cellWidth + gap), -34f - row * 55f);
+            tileRect.sizeDelta = new Vector2(cellWidth, 42f);
             Text tileLabel = tile.GetComponentInChildren<Text>();
-            tileLabel.text = labels[index]; tileLabel.fontSize = 12;
-            tileLabel.rectTransform.anchorMin = new Vector2(0f, 0f); tileLabel.rectTransform.anchorMax = new Vector2(1f, 0f);
-            tileLabel.rectTransform.pivot = new Vector2(.5f, 0f); tileLabel.rectTransform.anchoredPosition = new Vector2(0f, 2f);
-            tileLabel.rectTransform.sizeDelta = new Vector2(-6f, 18f);
-            tileLabel.color = ColorHex("#E9E8E3");
-
-            GameObject swatch = new GameObject("Color Sample", typeof(RectTransform), typeof(Image));
-            RectTransform swatchRect = swatch.GetComponent<RectTransform>(); swatchRect.SetParent(tileRect, false);
-            swatchRect.anchorMin = swatchRect.anchorMax = new Vector2(.5f, 1f); swatchRect.pivot = new Vector2(.5f, 1f);
-            swatchRect.anchoredPosition = new Vector2(0f, -4f); swatchRect.sizeDelta = new Vector2(Mathf.Min(144f, cellWidth - 14f), 26f);
-            Image sample = swatch.GetComponent<Image>(); sample.color = baseColor; sample.raycastTarget = false;
+            tileLabel.text = string.Empty;
+            Image tileImage = tile.GetComponent<Image>();
+            if (tileImage != null) tileImage.color = Color.white;
+            ColorBlock tileColors = tile.colors;
+            tileColors.normalColor = baseColor;
+            tileColors.highlightedColor = Color.Lerp(baseColor, Color.white, .28f);
+            tileColors.selectedColor = Color.Lerp(baseColor, Color.white, .22f);
+            tileColors.pressedColor = Color.Lerp(baseColor, Color.white, .42f);
+            tile.colors = tileColors;
+            ApplyKeywordGlow(tile, selected);
         }
     }
 
@@ -641,20 +993,28 @@ public sealed class FieldGuidePresentation : MonoBehaviour
 
     private void ShowTrackSearch()
     {
-        MakeText("Toe Count Label", keywordRoot, "발가락,", 15, ColorHex("#E4E8EE"), Vector2.zero,
-            new Vector2(72f, 36f), TextAnchor.MiddleLeft);
+        float contentWidth = PanelWidth() - 56f;
+        float leftWidth = contentWidth * .53f;
+        float leftX = 28f;
+        float rightX = leftX + leftWidth + 24f;
+        float rightWidth = Mathf.Max(180f, PanelWidth() - rightX - 28f);
+        MakeText("Toe Count Label", keywordRoot, "발가락 개수", 15, ColorHex("#E4E8EE"),
+            new Vector2(leftX, 0f), new Vector2(leftWidth, 24f), TextAnchor.MiddleCenter);
         for (int toe = 1; toe <= 4; toe++)
         {
             int captured = toe;
             Button button = MakeButton("Toe Count " + toe, keywordRoot, toe.ToString(), new Vector2(0f, 1f), new Vector2(0f, 1f),
                 () => SelectToeCount(captured), toeFilterSelected && selectedToeCount == toe ? GetCategoryAccent(3) : ColorHex("#303640"), Color.white, 14);
             RectTransform rect = button.GetComponent<RectTransform>(); rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
-            rect.pivot = new Vector2(0f, 1f); rect.anchoredPosition = new Vector2(78f + (toe - 1) * 48f, 0f); rect.sizeDelta = new Vector2(42f, 36f);
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(leftX + (leftWidth - 4f * 32f - 3f * 7f) * .5f + (toe - 1) * 39f, -25f);
+            rect.sizeDelta = new Vector2(32f, 27f);
             Text label = button.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
+            ApplyKeywordGlow(button, toeFilterSelected && selectedToeCount == toe);
         }
         MakeText("Track Search Label", keywordRoot, "흔적 특징", 14, ColorHex("#E4E8EE"),
-            new Vector2(0f, -45f), new Vector2(240f, 24f), TextAnchor.MiddleLeft);
-        trackSearchInput = MakeSearchInput(keywordRoot, "특징을 입력하세요", new Vector2(0f, -73f), new Vector2(340f, 34f));
+            new Vector2(leftX, -59f), new Vector2(leftWidth, 24f), TextAnchor.MiddleCenter);
+        trackSearchInput = MakeSearchInput(keywordRoot, "특징을 입력하세요", new Vector2(leftX, -85f), new Vector2(leftWidth, 34f));
         trackSearchInput.onValueChanged.AddListener(query =>
         {
             InvalidateSearchResults();
@@ -662,19 +1022,18 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         });
         RectTransform suggestions = new GameObject("Track Search Suggestions", typeof(RectTransform)).GetComponent<RectTransform>();
         suggestions.SetParent(keywordRoot, false); suggestions.anchorMin = suggestions.anchorMax = new Vector2(0f, 1f);
-        suggestions.pivot = new Vector2(0f, 1f); suggestions.anchoredPosition = new Vector2(0f, -111f); suggestions.sizeDelta = new Vector2(360f, 160f);
+        suggestions.pivot = new Vector2(0f, 1f); suggestions.anchoredPosition = new Vector2(leftX, -125f); suggestions.sizeDelta = new Vector2(leftWidth, 160f);
         suggestions.name = "Track Search Suggestions";
         GameObject selectionPanel = new GameObject("Selected Track Characteristic", typeof(RectTransform), typeof(Image));
         RectTransform selectionRect = selectionPanel.GetComponent<RectTransform>();
         selectionRect.SetParent(keywordRoot, false);
         selectionRect.anchorMin = selectionRect.anchorMax = new Vector2(0f, 1f);
         selectionRect.pivot = new Vector2(0f, 1f);
-        float selectionX = PanelWidth() >= 720f ? 380f : PanelWidth() * .56f;
-        suggestions.sizeDelta = new Vector2(selectionX - 10f, 160f);
-        selectionRect.anchoredPosition = new Vector2(selectionX, -111f);
-        selectionRect.sizeDelta = new Vector2(PanelWidth() - selectionX - 36f, 160f);
+        suggestions.sizeDelta = new Vector2(leftWidth, 160f);
+        selectionRect.anchoredPosition = new Vector2(rightX, -25f);
+        selectionRect.sizeDelta = new Vector2(rightWidth, 220f);
         Image selectionBackground = selectionPanel.GetComponent<Image>();
-        selectionBackground.color = ColorHex("#20252DEE");
+        selectionBackground.color = ColorHex("#5BA9C480");
         ApplyRounded(selectionBackground);
         Text selectedTrackHeading = MakeText("Selected Track Heading", selectionRect, "선택한 흔적 특징", 14,
             ColorHex("#AEB8C4"), new Vector2(14f, -10f), new Vector2(250f, 26f), TextAnchor.MiddleLeft);
@@ -697,8 +1056,9 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         string[] options = AnimalClueDatabase.SearchTraceCharacteristics(query);
         if (options.Length == 0)
         {
+            float leftWidth = (PanelWidth() - 56f) * .53f;
             Text empty = MakeText("No Track Suggestions", root, "일치하는 흔적 특징이 없습니다.", 12,
-                ColorHex("#9AA4B2"), Vector2.zero, new Vector2(300f, 26f), TextAnchor.MiddleLeft);
+                ColorHex("#9AA4B2"), new Vector2((leftWidth - 300f) * .5f, 0f), new Vector2(300f, 26f), TextAnchor.MiddleCenter);
             empty.raycastTarget = false;
             return;
         }
@@ -706,7 +1066,11 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         {
             string option = options[i];
             Button suggestion = MakeButton("Track Suggestion " + i, root, option);
-            RectTransform rect = suggestion.GetComponent<RectTransform>(); rect.anchoredPosition = new Vector2(0f, -i * 31f); rect.sizeDelta = new Vector2(Mathf.Max(120f, PanelWidth() >= 720f ? 300f : PanelWidth() * .56f - 22f), 27f);
+            float leftWidth = (PanelWidth() - 56f) * .53f;
+            float suggestionWidth = Mathf.Max(120f, PanelWidth() >= 720f ? 150f : PanelWidth() * .28f - 11f);
+            RectTransform rect = suggestion.GetComponent<RectTransform>();
+            rect.anchoredPosition = new Vector2((leftWidth - suggestionWidth) * .5f, -i * 31f);
+            rect.sizeDelta = new Vector2(suggestionWidth, 27f);
             Text label = suggestion.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
             suggestion.onClick.AddListener(() => SelectTrackCharacteristic(option));
         }
@@ -762,7 +1126,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         RectTransform rect = go.GetComponent<RectTransform>(); rect.SetParent(parent, false);
         rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = position; rect.sizeDelta = size;
-        Image background = go.GetComponent<Image>(); background.color = ColorHex("#252A33"); ApplyRounded(background);
+        Image background = go.GetComponent<Image>(); background.color = ColorHex("#5BA9C480"); ApplyRounded(background);
         InputField input = go.GetComponent<InputField>(); input.targetGraphic = background; input.lineType = InputField.LineType.SingleLine;
         Text value = MakeText("Search Value", rect, string.Empty, 13, Color.white, new Vector2(10f, -3f), size, TextAnchor.MiddleLeft);
         value.rectTransform.anchorMin = Vector2.zero; value.rectTransform.anchorMax = Vector2.one; value.rectTransform.offsetMin = new Vector2(10f, 2f); value.rectTransform.offsetMax = new Vector2(-10f, -2f);
@@ -774,17 +1138,12 @@ public sealed class FieldGuidePresentation : MonoBehaviour
 
     private void ToggleKeyword(string keyword)
     {
-        if (selectedKeywords.Contains(keyword)) selectedKeywords.Remove(keyword);
-        else selectedKeywords.Add(keyword);
-        ShowCategory(activeCategory);
-
-        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string token in searchField.text.Split(new[] { ',', '，' }, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string trimmed = token.Trim();
-            if (trimmed.Length > 0) tokens.Add(trimmed);
-        }
-        if (tokens.Contains(keyword)) tokens.Remove(keyword); else tokens.Add(keyword);
+        HashSet<string> tokens = ReadSearchTokens();
+        string[] categoryOptions = GetKeywords(activeCategory);
+        bool wasSelected = tokens.Contains(keyword);
+        if (activeCategory == 0 || activeCategory == 2 || activeCategory == 4)
+            foreach (string option in categoryOptions) tokens.Remove(option);
+        if (wasSelected) tokens.Remove(keyword); else tokens.Add(keyword);
         selectedKeywords.Clear();
         foreach (string selected in tokens)
             if (Enumerable.Range(0, Categories.Length).SelectMany(GetKeywords).Contains(selected)) selectedKeywords.Add(selected);
@@ -798,7 +1157,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         var rect = go.GetComponent<RectTransform>(); rect.SetParent(parent, false);
         rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
         rect.sizeDelta = new Vector2(100f, 30f);
-        var image = go.GetComponent<Image>(); image.color = ColorHex("#303640"); image.raycastTarget = true; ApplyRounded(image);
+        var image = go.GetComponent<Image>(); image.color = ColorHex("#303640"); image.raycastTarget = true; ApplyOctagonalButton(image);
         var button = go.GetComponent<Button>(); button.targetGraphic = image;
         ColorBlock colors = button.colors; colors.normalColor = Color.white; colors.highlightedColor = new Color(.7f, 1f, .95f); colors.pressedColor = ColorHex("#FFB800"); button.colors = colors;
         var label = MakeText("Keyword Label", rect, labelText, 12, ColorHex("#E4E8EE"), Vector2.zero, rect.sizeDelta, TextAnchor.MiddleCenter);
@@ -842,8 +1201,11 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         float searchResultsY = activeCategory == 1 ? -456f : activeCategory == 3 ? -500f : -376f;
         float statusY = activeCategory == 1 ? -594f : activeCategory == 3 ? -616f : -514f;
         float addSpeciesY = activeCategory == 1 ? -642f : activeCategory == 3 ? -664f : -562f;
-        Place("Search Keywords Button", new Vector2(18f, searchActionsY), new Vector2((width - 41f) * 0.5f, 32f));
-        Place("Reset Keywords Button", new Vector2(23f + (width - 41f) * 0.5f, searchActionsY), new Vector2((width - 41f) * 0.5f, 32f));
+        float actionWidth = Mathf.Min(320f, (width - 72f) * .34f);
+        float actionGap = 18f;
+        float actionStartX = (width - actionWidth * 2f - actionGap) * .5f;
+        Place("Search Keywords Button", new Vector2(actionStartX, searchActionsY), new Vector2(actionWidth, 32f));
+        Place("Reset Keywords Button", new Vector2(actionStartX + actionWidth + actionGap, searchActionsY), new Vector2(actionWidth, 32f));
         Place("Compact Search Results", new Vector2(18f, searchResultsY), new Vector2(width - 36f, activeCategory == 3 ? 108f : 132f));
         Place("Identification Status", new Vector2(18f, statusY), new Vector2(width - 36f, 40f));
         Place("Add Species Button", new Vector2(18f, addSpeciesY), new Vector2(width - 36f, 38f));
@@ -891,16 +1253,18 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         }
         if (keywordRoot != null && activeCategory == 3)
         {
-            keywordRoot.anchoredPosition = new Vector2(18f, -176f);
+            keywordRoot.anchoredPosition = new Vector2(0f, -140f);
         }
-        else if (keywordRoot != null && activeCategory != 1 && activeCategory != 4)
+        else if (keywordRoot != null && activeCategory != 1)
         {
-            keywordRoot.anchoredPosition = new Vector2(18f, -196f);
-            int columns = 4; float gap = 5f, buttonWidth = (width - 36f - gap * (columns - 1)) / columns;
+            keywordRoot.anchoredPosition = new Vector2(0f, -140f);
+            int columns = 8; float gap = 5f, buttonWidth = (width - 36f - gap * 3f) / 8f;
+            float rowWidth = columns * buttonWidth + (columns - 1) * gap;
+            float startX = (width - rowWidth) * .5f;
             for (int i = 0; i < keywordRoot.childCount; i++)
             {
                 var rect = keywordRoot.GetChild(i) as RectTransform;
-                rect.anchoredPosition = new Vector2((i % columns) * (buttonWidth + gap), -(i / columns) * 29f);
+                rect.anchoredPosition = new Vector2(startX + (i % columns) * (buttonWidth + gap), -(i / columns) * 29f);
                 rect.sizeDelta = new Vector2(buttonWidth, 25f);
                 var label = rect.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
             }
@@ -918,6 +1282,11 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             if (recordsCloseButton != null) { var r = recordsCloseButton.GetComponent<RectTransform>(); r.anchorMin = r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(1f, 1f); r.anchoredPosition = new Vector2(-10f, -10f); r.sizeDelta = new Vector2(64f, 30f); }
         }
         if (panelTabButton != null) { var r = panelTabButton.GetComponent<RectTransform>(); r.anchoredPosition = new Vector2(2f, 0f); }
+        foreach (Button button in journalPanel.GetComponentsInChildren<Button>(true))
+        {
+            Image image = button != null ? button.GetComponent<Image>() : null;
+            if (image != null) ApplyOctagonalButton(image);
+        }
         LayoutSearchResults(width);
     }
 
@@ -959,31 +1328,22 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         rect.sizeDelta = size;
     }
 
-    private void OpenGuide()
-    {
-        MethodInfo closeQuick = typeof(ExplorerHud).GetMethod("SetJournalOpen", BindingFlags.Instance | BindingFlags.NonPublic);
-        if (closeQuick != null) closeQuick.Invoke(GetComponent<ExplorerHud>(), new object[] { false });
-        FieldGuideExperienceUI.SetOpen(true);
-    }
-
-    private void OnSpeciesRevealed(string id) => RefreshCount();
-
-    private void RefreshCount()
-    {
-        if (countLabel == null) return;
-        int count = Mathf.Clamp(Mathf.Max(TrackedSpecies.Count(id => RevealManager.RevealedIds.Contains(id)), FieldGuideExperienceUI.CompletedPageCount), 0, 4);
-        countLabel.text = "Field Notes " + count + "/4";
-    }
-
     private static Text MakeText(string name, Transform parent, string value, int size, Color color, Vector2 position, Vector2 dimensions, TextAnchor alignment)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(Text));
         var rect = go.GetComponent<RectTransform>(); rect.SetParent(parent, false);
         rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = position; rect.sizeDelta = dimensions;
-        var text = go.GetComponent<Text>(); text.text = value; text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        var text = go.GetComponent<Text>(); text.text = value; text.font = GetCodexFont();
+        if (text.font == null) text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         text.fontSize = size; text.color = color; text.alignment = alignment; text.raycastTarget = false;
         return text;
+    }
+
+    private static Font GetCodexFont()
+    {
+        if (codexFont == null) codexFont = Resources.Load<Font>("FieldEvidenceBook/Pretendard-SemiBold");
+        return codexFont;
     }
 
     private static Color ColorHex(string value)

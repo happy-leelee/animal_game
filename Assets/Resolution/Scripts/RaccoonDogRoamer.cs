@@ -13,6 +13,10 @@ public sealed class RaccoonDogRoamer : MonoBehaviour
     [SerializeField] private float briskWalkSpeed = 1.45f;
     [SerializeField] private float fleeSpeed = 3.2f;
     [SerializeField] private float alertDistance = 8.5f;
+    [SerializeField] private float specialAnimationMinInterval = 5f;
+    [SerializeField] private float specialAnimationMaxInterval = 20f;
+    [SerializeField] private float specialAnimationMinDuration = 5f;
+    [SerializeField] private float specialAnimationMaxDuration = 10f;
 
     private CharacterController controller;
     private Transform player;
@@ -25,21 +29,40 @@ public sealed class RaccoonDogRoamer : MonoBehaviour
     private bool fleeing;
     private Vector3 bodyStart;
     private Vector3 headStart;
+    private Transform visualRoot;
+    private Terrain groundTerrain;
+    private AnimalBurrowBehavior burrowBehavior;
+    private float blockedDuration;
+    private AnimationClip[] specialClips = System.Array.Empty<AnimationClip>();
+    private float nextSpecialAnimationTime;
+    private float specialAnimationEndTime;
+    private bool playingSpecialAnimation;
 
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
         if (animator == null) animator = GetComponentInChildren<Animator>();
+        visualRoot = transform.Find("Raccoon Dog • Imported Meshy Model");
+        burrowBehavior = GetComponent<AnimalBurrowBehavior>();
+        foreach (Terrain terrain in FindObjectsByType<Terrain>(FindObjectsSortMode.None))
+        {
+            if (terrain == null) continue;
+            if (groundTerrain == null || terrain.gameObject.name == "Nature Starter Kit2 Main Ground") groundTerrain = terrain;
+            if (terrain.gameObject.name == "Nature Starter Kit2 Main Ground") break;
+        }
         var playerObject = GameObject.FindGameObjectWithTag("Player");
         if (playerObject != null) player = playerObject.transform;
         if (body != null) bodyStart = body.localPosition;
         if (head != null) headStart = head.localPosition;
+        CacheSpecialAnimations();
+        ScheduleNextSpecialAnimation();
         ChooseDestination();
         ChoosePace();
     }
 
     private void Update()
     {
+        if (burrowBehavior != null && burrowBehavior.IsUsingBurrow) return;
         float playerDistance = player != null ? FlatDistance(transform.position, player.position) : float.MaxValue;
 if (playerDistance <= alertDistance)
         {
@@ -56,6 +79,23 @@ if (playerDistance <= alertDistance)
             ChooseDestination();
             sniffUntil = Time.time + Random.Range(0.8f, 1.8f);
             sniffing = true;
+        }
+
+        if (playingSpecialAnimation)
+        {
+            if (fleeing || Time.time >= specialAnimationEndTime) EndSpecialAnimation();
+            else
+            {
+                Animate(0f, false);
+                HoldPositionOnGround();
+                return;
+            }
+        }
+        if (!fleeing && specialClips.Length > 0 && Time.time >= nextSpecialAnimationTime && BeginSpecialAnimation())
+        {
+            Animate(0f, false);
+            HoldPositionOnGround();
+            return;
         }
 
         if (sniffing && !fleeing)
@@ -94,9 +134,34 @@ if (playerDistance <= alertDistance)
         verticalSpeed += Physics.gravity.y * Time.deltaTime;
         float currentSpeed = fleeing ? fleeSpeed : speed;
         Vector3 motion = (direction.normalized * currentSpeed) + Vector3.up * verticalSpeed;
-        Vector3 movement = WildlifeSlice.ForestTreeCollisionGuard.ConstrainCharacterMotion(controller, motion * Time.deltaTime);
+        Vector3 movement = WildlifeSlice.ForestTreeCollisionGuard.ConstrainCharacterMotion(controller, motion * Time.deltaTime, 0.5f);
+        Vector3 beforeMove = transform.position;
         controller.Move(movement);
+        float requestedDistance = new Vector2(movement.x, movement.z).magnitude;
+        float travelledDistance = Vector2.Distance(new Vector2(transform.position.x, transform.position.z), new Vector2(beforeMove.x, beforeMove.z));
+        if (requestedDistance > 0.015f && travelledDistance < requestedDistance * 0.2f)
+        {
+            blockedDuration += Time.deltaTime;
+            if (blockedDuration >= 0.45f)
+            {
+                blockedDuration = 0f;
+                if (!fleeing) ChooseDestination();
+                else destination = ClampToRoamArea(transform.position - direction * 5f);
+            }
+        }
+        else blockedDuration = 0f;
         Animate(currentSpeed, fleeing);
+    }
+
+    private void LateUpdate()
+    {
+        if (visualRoot == null || groundTerrain == null || (burrowBehavior != null && burrowBehavior.IsUsingBurrow)) return;
+        float groundY = groundTerrain.SampleHeight(visualRoot.position) + groundTerrain.transform.position.y;
+        float lowestY = float.PositiveInfinity;
+        foreach (Renderer renderer in visualRoot.GetComponentsInChildren<Renderer>())
+            if (renderer != null && renderer.enabled) lowestY = Mathf.Min(lowestY, renderer.bounds.min.y);
+        if (!float.IsInfinity(lowestY))
+            visualRoot.position += Vector3.up * Mathf.Clamp(groundY + 0.008f - lowestY, -0.12f, 0.12f);
     }
 
     private void ChooseDestination()
@@ -165,6 +230,51 @@ if (playerDistance <= alertDistance)
     {
         a.y = 0f; b.y = 0f;
         return Vector3.Distance(a, b);
+    }
+
+    private void CacheSpecialAnimations()
+    {
+        if (animator == null || animator.runtimeAnimatorController == null) return;
+        specialClips = System.Array.FindAll(animator.runtimeAnimatorController.animationClips, clip => clip != null &&
+            (clip.name.IndexOf("_sit", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+             clip.name.IndexOf("xiuwen", System.StringComparison.OrdinalIgnoreCase) >= 0));
+    }
+
+    private bool BeginSpecialAnimation()
+    {
+        if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null) return false;
+        AnimationClip clip = specialClips[Random.Range(0, specialClips.Length)];
+        float duration = Random.Range(specialAnimationMinDuration, specialAnimationMaxDuration);
+        animator.speed = Mathf.Max(.01f, clip.length / duration);
+        animator.CrossFadeInFixedTime("Base Layer." + clip.name, .12f, 0, 0f);
+        Debug.Log($"Raccoon dog animation: {clip.name} for {duration:F1} seconds.", this);
+        playingSpecialAnimation = true;
+        specialAnimationEndTime = Time.time + duration;
+        return true;
+    }
+
+    private void EndSpecialAnimation()
+    {
+        if (animator != null && animator.isActiveAndEnabled)
+        {
+            animator.speed = 1f;
+            animator.CrossFadeInFixedTime("Base Layer.Idle Walk Run", .15f, 0, 0f);
+        }
+        Debug.Log("Raccoon dog animation: returning to roaming.", this);
+        playingSpecialAnimation = false;
+        ScheduleNextSpecialAnimation();
+    }
+
+    private void ScheduleNextSpecialAnimation()
+    {
+        nextSpecialAnimationTime = Time.time + Random.Range(specialAnimationMinInterval, specialAnimationMaxInterval);
+    }
+
+    private void HoldPositionOnGround()
+    {
+        if (controller.isGrounded && verticalSpeed < 0f) verticalSpeed = -2f;
+        verticalSpeed += Physics.gravity.y * Time.deltaTime;
+        controller.Move(Vector3.up * verticalSpeed * Time.deltaTime);
     }
 }
 

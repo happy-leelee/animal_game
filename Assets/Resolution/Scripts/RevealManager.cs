@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -6,7 +7,20 @@ public sealed class RevealManager : MonoBehaviour
 {
     public static RevealManager Instance { get; private set; }
     public static event Action<string> OnIdRevealed;
+    public static event Action<int, int> OnProgressChanged;
     public static IReadOnlyCollection<string> RevealedIds => revealedIds;
+    public static bool IsAlreadyRevealed(string id) => !string.IsNullOrWhiteSpace(id) && revealedIds.Contains(id);
+    public int TotalAnimalCount => sceneRevealIds.Count;
+    public int CompletedAnimalCount
+    {
+        get
+        {
+            int count = 0;
+            foreach (string id in sceneRevealIds) if (revealedIds.Contains(id)) count++;
+            return count;
+        }
+    }
+    public bool ProgressRegistrationReady { get; private set; }
 
     [Min(0.1f)] [SerializeField] private float revealDuration = 1.8f;
     [SerializeField] private AnimationCurve revealCurve = AnimationCurve.EaseInOut(0, 0, 1, 1);
@@ -22,6 +36,14 @@ public sealed class RevealManager : MonoBehaviour
     public string IdentificationTargetId => identificationTargetId;
     private float elapsed;
     private float progress;
+
+    private IEnumerator Start()
+    {
+        // Revealable.Start registers scene animals; wait until all Start methods have run.
+        yield return null;
+        ProgressRegistrationReady = true;
+        PublishProgress();
+    }
 
     private void Awake()
     {
@@ -53,6 +75,7 @@ public sealed class RevealManager : MonoBehaviour
         if (revealedIds.Contains(item.RevealId))
             item.SetRevealedImmediate();
         UpdateBackgroundPixelationProgress();
+        if (ProgressRegistrationReady) PublishProgress();
     }
 
     public void SetIdentificationTarget(string id)
@@ -95,6 +118,7 @@ public sealed class RevealManager : MonoBehaviour
             }
         }
         UpdateBackgroundPixelationProgress();
+        if (ProgressRegistrationReady) PublishProgress();
     }
 
     public void SaveRevealed()
@@ -103,10 +127,20 @@ public sealed class RevealManager : MonoBehaviour
         PlayerPrefs.Save();
     }
 
+    public static void PersistRevealedId(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        revealedIds.Add(id);
+        PlayerPrefs.SetString("NatureReveal.RevealedIds", string.Join(";", revealedIds));
+        PlayerPrefs.Save();
+        if (Instance != null && Instance.ProgressRegistrationReady) Instance.PublishProgress();
+    }
+
     public static void ResetProgressForNewRun()
     {
         revealedIds.Clear();
         PlayerPrefs.DeleteKey("NatureReveal.RevealedIds");
+        DiscoveryProgressBar.ResetForNewRun();
         if (Instance == null)
             return;
 
@@ -120,6 +154,7 @@ public sealed class RevealManager : MonoBehaviour
             if (item != null)
                 item.ResetReveal();
         Instance.UpdateBackgroundPixelationProgress();
+        if (Instance.ProgressRegistrationReady) Instance.PublishProgress();
     }
 
     public void LoadSaved()
@@ -147,6 +182,7 @@ public sealed class RevealManager : MonoBehaviour
         revealedIds.Add(activeId);
         SaveRevealed();
         OnIdRevealed?.Invoke(activeId);
+        PublishProgress();
         if (identificationTargetId == activeId) identificationTargetId = null;
         activeId = null;
         UpdateBackgroundPixelationProgress();
@@ -171,6 +207,8 @@ public sealed class RevealManager : MonoBehaviour
             return;
         }
     }
+
+    private void PublishProgress() => OnProgressChanged?.Invoke(CompletedAnimalCount, TotalAnimalCount);
 
     [ContextMenu("Debug: Reveal Id")]
     private void DebugRevealId()

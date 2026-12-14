@@ -9,6 +9,7 @@ public sealed class Revealable : MonoBehaviour
     [SerializeField] private bool startRevealed;
     [SerializeField] private bool pixelateAsAnimal;
     [SerializeField] private bool startUnpixelated;
+    [SerializeField] private bool canUseBurrows;
     [SerializeField] private UnityEvent onRevealed = new UnityEvent();
 
     private bool revealed;
@@ -17,6 +18,8 @@ public sealed class Revealable : MonoBehaviour
 
     public string RevealId => revealId;
     public bool IsRevealed => revealed;
+    public bool PixelatesAsAnimal => pixelateAsAnimal;
+    public bool CanUseBurrows => canUseBurrows;
     public UnityEvent OnRevealed => onRevealed;
 
     private void Awake()

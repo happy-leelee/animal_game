@@ -37,6 +37,7 @@ public sealed class ExplorerCamera : MonoBehaviour
         bool blocked=BinocularObservation.IsCapturePaused||OpeningCutscene.IsPlaying||ObservationUI.IsOpen||FieldObservationUI.IsOpen||ExplorerHud.IsExpanded||FieldGuideExperienceUI.IsOpen||FieldEvidenceBook.IsOpen;
         if(blocked){Cursor.lockState=CursorLockMode.None;Cursor.visible=true;return;}
         var keyboard=Keyboard.current; var mouse=Mouse.current;
+        if(binocularAiming&&Cursor.lockState!=CursorLockMode.Locked)LockCursor();
         if(Cursor.lockState!=CursorLockMode.Locked){if(mouse!=null&&mouse.leftButton.wasPressedThisFrame)LockCursor();return;}
         if(mouse!=null){var d=mouse.delta.ReadValue();yaw+=d.x*mouseSensitivity;pitch=Mathf.Clamp(pitch-d.y*mouseSensitivity,minPitch,maxPitch);}
     }

@@ -128,6 +128,8 @@ namespace WildlifeSlice
             trunk.radius = trunkColliderRadius;
             trunk.height = trunkColliderHeight;
             trunk.center = new Vector3(0f, trunkColliderCenterHeight, 0f);
+            trunk.isTrigger = false;
+            trunk.enabled = true;
         }
 
         private Vector3 FindTreeMountSurface(Vector3 towardPlayer, float verticalOffsetFromTrunkCenter)

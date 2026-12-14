@@ -843,7 +843,7 @@ internal static class WildlifeSliceForestVisualUpdate
         SerializedObject roamerState = new SerializedObject(roamer);
         roamerState.FindProperty("animator").objectReferenceValue = modelAnimator;
         roamerState.FindProperty("roamCenter").vector2Value = new Vector2(spawn.x, spawn.z);
-        roamerState.FindProperty("roamHalfSize").vector2Value = new Vector2(8f, 8f);
+        roamerState.FindProperty("roamHalfSize").vector2Value = new Vector2(30f, 30f);
         roamerState.ApplyModifiedPropertiesWithoutUndo();
     }
 

@@ -34,7 +34,7 @@
       "trace": "발자국",
       "traceCharacteristic": "발가락 5개, 발톱",
       "distinctiveBehavior": "땅을 팜",
-      "unitySpeciesId": ""
+      "unitySpeciesId": "badger_01"
     },
     {
       "speciesName": "딱새",
@@ -122,15 +122,15 @@
     },
     {
       "speciesName": "족제비",
-      "classification": "포유류",
-      "colors": "갈색",
+      "classification": "포유류, 족제비과",
+      "colors": "갈색, 흰색",
       "size": "작음",
       "activityTime": "주행성, 야행성",
-      "habitat": "덤불",
+      "habitat": "풀숲, 덤불",
       "trace": "발자국",
       "traceCharacteristic": "발가락 5개, 발톱, 발자국 일직선",
-      "distinctiveBehavior": "",
-      "unitySpeciesId": ""
+      "distinctiveBehavior": "길고 유연한 몸으로 좁은 틈을 통과함",
+      "unitySpeciesId": "weasel_01"
     }
   ]
 }

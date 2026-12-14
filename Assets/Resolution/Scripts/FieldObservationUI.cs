@@ -207,9 +207,8 @@ public sealed class FieldObservationUI : MonoBehaviour
     private void SaveAndOpenCodex()
     {
         SaveNote();
-        string savedId = targetId;
         Close();
-        FieldGuideExperienceUI.OpenWithSpecies(savedId);
+        ExplorerHud.SetCodexPanelOpen(true);
     }
 
     private void SaveNote()
@@ -217,7 +216,6 @@ public sealed class FieldObservationUI : MonoBehaviour
         string note = noteInput != null ? noteInput.text : string.Empty;
         if (ObservationDatabase.Instance != null)
             ObservationDatabase.Instance.SaveMemo(targetId, "미확인 생물 표본", note);
-        FieldGuideExperienceUI.RecordManualFieldMemo(targetId, note);
         PlayerPrefs.SetInt("NatureReveal.Discovered." + targetId, 1);
         PlayerPrefs.Save();
         ExplorerHud.ReportEvidence("현장 관찰 메모를 저장했습니다");

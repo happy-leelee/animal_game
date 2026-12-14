@@ -70,10 +70,17 @@ public static class WildlifeSliceSceneBuilder
             return;
         }
         EditorSceneManager.playModeStartScene = forestSceneAsset;
-        EditorBuildSettings.scenes = new[]
+        var playableScenes = new List<EditorBuildSettingsScene>
         {
             new EditorBuildSettingsScene(ForestScenePath, true)
         };
+        foreach (string sceneName in new[] { "CheckMatch", "Results_correct", "Results_failed", "Ending" })
+        {
+            string scenePath = SceneFolder + "/" + sceneName + ".unity";
+            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath) != null)
+                playableScenes.Add(new EditorBuildSettingsScene(scenePath, true));
+        }
+        EditorBuildSettings.scenes = playableScenes.ToArray();
         EditorSceneManager.OpenScene(ForestScenePath, OpenSceneMode.Single);
         WildlifeSliceFantasyForestExpansion.ApplyFantasyTerrainToForest();
         AssetDatabase.SaveAssets();

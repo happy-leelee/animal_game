@@ -26,6 +26,7 @@ public sealed class BinocularObservation : MonoBehaviour
     private Revealable target;
     private float targetDwell;
     private float desiredFov;
+    private float fovBeforeBinocular = 68f;
     private float nextScanAt;
     private float nextMotionSample;
     private float latestMovement;
@@ -279,8 +280,14 @@ public sealed class BinocularObservation : MonoBehaviour
         if (active && explorerCamera != null)
         {
             returnToThirdPerson = explorerCamera.IsThirdPerson;
+            if (viewCamera != null) fovBeforeBinocular = viewCamera.fieldOfView;
             if (returnToThirdPerson) explorerCamera.SetThirdPerson(false);
         }
+        else if (active && viewCamera != null)
+        {
+            fovBeforeBinocular = viewCamera.fieldOfView;
+        }
+
         IsActive = active;
         if (active) desiredFov = binocularFieldOfView;
         if (scopeRoot != null) scopeRoot.SetActive(active);
@@ -289,6 +296,11 @@ public sealed class BinocularObservation : MonoBehaviour
         {
             explorerCamera.SetThirdPerson(true);
             returnToThirdPerson = false;
+        }
+        if (!active)
+        {
+            desiredFov = fovBeforeBinocular;
+            if (viewCamera != null) viewCamera.fieldOfView = fovBeforeBinocular;
         }
         target = null; targetDwell = 0f;
     }

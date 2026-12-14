@@ -662,7 +662,7 @@ internal static class WildlifeSliceResolutionIntegration
         legArray.arraySize = legs.Length;
         for (int i = 0; i < legs.Length; i++) legArray.GetArrayElementAtIndex(i).objectReferenceValue = legs[i];
         data.FindProperty("roamCenter").vector2Value = center;
-        data.FindProperty("roamHalfSize").vector2Value = new Vector2(7f, 7f);
+        data.FindProperty("roamHalfSize").vector2Value = new Vector2(30f, 30f);
         data.ApplyModifiedPropertiesWithoutUndo();
     }
 

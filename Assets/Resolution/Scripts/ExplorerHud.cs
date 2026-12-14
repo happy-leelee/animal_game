@@ -11,7 +11,7 @@ public sealed class ExplorerHud : MonoBehaviour
 {
     [SerializeField] private UnityEngine.UI.Text objectiveText;
     [SerializeField] private UnityEngine.UI.Text discoveriesText;
-    [SerializeField] private string[] objectiveIds = { "oak_01", "pine_01", "maple_01", "robin_01", "butterfly_01", "koi_01", "raccoon_dog_01", "nuthatch_01", "badger_01" };
+    [SerializeField] private string[] objectiveIds = { "oak_01", "pine_01", "maple_01", "robin_01", "butterfly_01", "koi_01", "raccoon_dog_01", "nuthatch_01", "badger_01", "weasel_01" };
 
     private static readonly string[] ClassificationOptions = { "식물", "포유류", "조류", "양서류", "파충류", "어류" };
 
@@ -63,7 +63,7 @@ public sealed class ExplorerHud : MonoBehaviour
         },
         new JournalEntry
         {
-            id = "raccoon_dog_01", name = "Raccoon Dog", scientificName = "Nyctereutes procyonoides",
+            id = "raccoon_dog_01", name = "너구리", scientificName = "Nyctereutes procyonoides",
             habitat = "WOODLAND", note = "A cautious forest canid that wanders between cover, pausing to sniff trails before hurrying away from nearby visitors.",
             searchTerms = "raccoon dog tanuki Nyctereutes woodland forest 너구리 포유류 갈색 검은색 야행성 덤불 중간 털 발자국 개과 숲 냄새",
             atlasCell = -1, tileColor = new Color(0.72f, 0.66f, 0.56f)
@@ -77,10 +77,17 @@ public sealed class ExplorerHud : MonoBehaviour
         },
         new JournalEntry
         {
-            id = "badger_01", name = "Eurasian Badger", scientificName = "Meles meles",
+            id = "badger_01", name = "오소리", scientificName = "Meles meles",
             habitat = "WOODLAND", note = "A shy, mostly nocturnal burrow-dweller. Look for broad paw prints and pale stripes across its dark face.",
             searchTerms = "badger Meles meles woodland burrow 오소리 포유류 털 흰색 회색 검은색 야행성 굴 땅속굴 족제비과 발자국",
             atlasCell = -3, tileColor = new Color(0.68f, 0.68f, 0.64f)
+        },
+        new JournalEntry
+        {
+            id = "weasel_01", name = "족제비", scientificName = "Mustela sibirica",
+            habitat = "WOODLAND", note = "A small, long-bodied mustelid that moves through grass and narrow cover.",
+            searchTerms = "weasel Siberian weasel Mustela sibirica 족제비 포유류 족제비과 갈색 흰색 작음 풀숲 덤불 야행성 발자국 굴",
+            atlasCell = -6, tileColor = new Color(.72f, .63f, .48f)
         },
         new JournalEntry
         {
@@ -105,6 +112,7 @@ public sealed class ExplorerHud : MonoBehaviour
         SetTags("raccoon_dog_01", new[] { "포유류", "개과" }, new[] { "갈색", "검은색" }, new[] { "중간", "털", "발자국" }, new[] { "야행성", "덤불" });
         SetTags("nuthatch_01", new[] { "조류" }, new[] { "회색", "검은색", "흰색", "주황색" }, new[] { "작음", "거꾸로", "깃털", "부리" }, new[] { "교목", "나무줄기", "비행" });
         SetTags("badger_01", new[] { "포유류", "족제비과" }, new[] { "흰색", "회색", "검은색" }, new[] { "털", "발자국" }, new[] { "야행성", "굴" });
+        SetTags("weasel_01", new[] { "포유류", "족제비과" }, new[] { "갈색", "흰색" }, new[] { "작음", "길쭉한 몸", "털", "발자국" }, new[] { "야행성", "풀숲", "굴", "좁은 틈 통과" });
         SetTags("pine_01", new[] { "식물" }, new[] { "초록색" }, new[] { "큼", "바늘형" }, new[] { "교목" });
         SetTags("maple_01", new[] { "식물" }, new[] { "초록색", "갈색" }, new[] { "중간", "원형" }, new[] { "교목" });
     }
@@ -158,6 +166,7 @@ public sealed class ExplorerHud : MonoBehaviour
     private static string nearbyEvidencePrompt;
     private static string nearbyLeafPrompt;
     private static ExplorerHud activeHud;
+    private static Font codexFont;
     private string identificationStatus = "발자국을 조사하거나 L로 소리를 들어 목표 동물을 정하세요.";
     private Texture2D atlas;
     private static Texture2D raccoonDogIcon;
@@ -168,6 +177,21 @@ public sealed class ExplorerHud : MonoBehaviour
     private bool expanded;
 
     public static bool IsExpanded { get; private set; }
+    public static bool IsTypingInAnyField
+    {
+        get
+        {
+            if (FieldEvidenceBook.IsTyping || FieldGuideExperienceUI.IsTyping)
+                return true;
+
+            EventSystem eventSystem = EventSystem.current;
+            GameObject selectedObject = eventSystem != null ? eventSystem.currentSelectedGameObject : null;
+            InputField selectedField = selectedObject != null
+                ? selectedObject.GetComponent<InputField>() ?? selectedObject.GetComponentInParent<InputField>()
+                : null;
+            return selectedField != null && selectedField.isActiveAndEnabled && selectedField.isFocused;
+        }
+    }
     public static string CurrentObservationTargetId
     {
         get
@@ -227,34 +251,56 @@ public sealed class ExplorerHud : MonoBehaviour
         var keyboard = Keyboard.current;
         if (keyboard == null)
             return;
-        // While a notebook/guide is open, reserve keyboard input for its text fields.
-        // Close and submit actions are available through the UI buttons.
-        if (FieldEvidenceBook.IsOpen || IsExpanded || FieldGuideExperienceUI.IsOpen ||
-            ObservationUI.IsOpen || FieldObservationUI.IsOpen || OpeningCutscene.IsPlaying)
+        // Text entry takes priority over every letter shortcut.
+        if (IsTypingInAnyField)
             return;
 
-        bool typing = searchField != null && searchField.isFocused;
-        if (!typing && keyboard.qKey.wasPressedThisFrame)
+        bool evidenceOpen = FieldEvidenceBook.IsOpen;
+        bool guideOpen = IsExpanded || FieldGuideExperienceUI.IsOpen;
+
+        // Each book's hotkey closes that book. The other book cannot open until
+        // the current one is closed.
+        if (evidenceOpen)
+        {
+            if (keyboard.qKey.wasPressedThisFrame)
+                FieldEvidenceBook.SetOpenFromHotkey(false);
+            return;
+        }
+
+        if (guideOpen)
+        {
+            if (keyboard.pKey.wasPressedThisFrame)
+            {
+                SetJournalOpen(false);
+                FieldGuideExperienceUI.SetOpen(false);
+            }
+            return;
+        }
+
+        if (ObservationUI.IsOpen || FieldObservationUI.IsOpen || OpeningCutscene.IsPlaying)
+            return;
+
+        if (keyboard.qKey.wasPressedThisFrame)
         {
             FieldEvidenceBook.SetOpenFromHotkey(true);
             return;
         }
-        if (!typing && keyboard.pKey.wasPressedThisFrame)
+        if (keyboard.pKey.wasPressedThisFrame)
         {
-            SetJournalOpen(!expanded);
+            SetJournalOpen(true);
             return;
         }
 
-        if (!typing && keyboard.gKey.wasPressedThisFrame && expanded)
+        if (keyboard.gKey.wasPressedThisFrame && expanded)
             SetJournalOpen(false);
 
-        if (!typing && keyboard.eKey.wasPressedThisFrame && expanded)
+        if (keyboard.eKey.wasPressedThisFrame && expanded)
             SubmitSpecies();
 
-        if (!typing && keyboard.escapeKey.wasPressedThisFrame && expanded)
+        if (keyboard.escapeKey.wasPressedThisFrame && expanded)
             SetJournalOpen(false);
 
-        if (!typing && keyboard.rKey.wasPressedThisFrame)
+        if (keyboard.rKey.wasPressedThisFrame)
         {
             FieldGuideExperienceUI.ResetSavedProgress();
             RevealManager.ResetProgressForNewRun();
@@ -305,6 +351,7 @@ public sealed class ExplorerHud : MonoBehaviour
             objectiveText.fontSize = 17;
             objectiveText.fontStyle = FontStyle.Bold;
             objectiveText.color = ColorHex("#F0F2F5");
+            objectiveText.font = GetCodexFont();
             objectiveText.alignment = TextAnchor.MiddleLeft;
             objectiveText.raycastTarget = false;
         }
@@ -337,6 +384,11 @@ public sealed class ExplorerHud : MonoBehaviour
         BuildAddSpeciesButton(panelRect, new Vector2(18f, -282f), new Vector2(324f, 38f));
         BuildObservationPrompt();
         BuildCloseButton(panelRect, new Vector2(314f, -10f));
+
+        Font font = GetCodexFont();
+        if (font != null)
+            foreach (Text text in panelRect.GetComponentsInChildren<Text>(true))
+                if (text != null) text.font = font;
     }
 
     private void BuildSearchField(RectTransform parent, Vector2 position, Vector2 size)
@@ -391,37 +443,7 @@ public sealed class ExplorerHud : MonoBehaviour
         label.raycastTarget = false;
     }
 
-    private Button BuildOpenJournalButton(RectTransform parent)
-    {
-        var buttonObject = new GameObject("Open Full Journal Button",
-            typeof(RectTransform), typeof(Image), typeof(Button));
-        var rect = buttonObject.GetComponent<RectTransform>();
-        rect.SetParent(parent, false);
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
-        rect.anchoredPosition = new Vector2(246f, -12f);
-        rect.sizeDelta = new Vector2(96f, 36f);
-
-        var image = buttonObject.GetComponent<Image>();
-        image.color = ColorHex("#D8C59F");
-        var button = buttonObject.GetComponent<Button>();
-        button.targetGraphic = image;
-        button.onClick.AddListener(OpenFullJournalFromQuickPanel);
-
-        var label = MakeText("Open Label", rect, "도감  P", 13,
-            ColorHex("#684D36"), Vector2.zero, rect.sizeDelta, TextAnchor.MiddleCenter);
-        label.fontStyle = FontStyle.Bold;
-        return button;
-    }
-
     private void ToggleJournal() => SetJournalOpen(!expanded);
-
-    private void OpenFullJournalFromQuickPanel()
-    {
-        SetJournalOpen(false);
-        FieldGuideExperienceUI.SetOpen(true);
-    }
 
     private void SetJournalOpen(bool value)
     {
@@ -465,7 +487,7 @@ public sealed class ExplorerHud : MonoBehaviour
         }
 
         if (panelImage != null)
-            panelImage.color = ColorHex("#181A20ED");
+            panelImage.color = ColorHex("#0B4E7780");
 
         RefreshCount();
         RefreshCompactResults();
@@ -617,7 +639,10 @@ public sealed class ExplorerHud : MonoBehaviour
     {
         selectedCandidateId = id;
         JournalEntry entry = FindEntry(id);
-        SetIdentificationStatus(entry == null ? "종을 선택하세요." : entry.name + " 선택됨. 단서를 조사한 뒤 ‘종 추가’를 누르세요.");
+        if (RevealManager.IsAlreadyRevealed(id))
+            SetIdentificationStatus("이미 확인한 종입니다: " + (entry != null ? entry.name : id));
+        else
+            SetIdentificationStatus(entry == null ? "종을 선택하세요." : entry.name + " 선택됨. ‘정보 매칭’을 누르세요.");
         RefreshCompactResults();
     }
 
@@ -627,8 +652,6 @@ public sealed class ExplorerHud : MonoBehaviour
         char[] separators = { ',', '，', '/', ';', '|', '+', '\n', '\r', '\t', ' ' };
         var tokens = query.ToLowerInvariant().Split(separators, StringSplitOptions.RemoveEmptyEntries);
         if (tokens.Length == 0) return false;
-        bool animal = entry.id == "robin_01" || entry.id == "raccoon_dog_01" || entry.id == "nuthatch_01" || entry.id == "badger_01";
-        if (animal && !FieldGuideExperienceUI.IsPageComplete(entry.id)) return false;
         foreach (string token in tokens)
         {
             if (!text.Contains(token)) return false;
@@ -644,23 +667,23 @@ public sealed class ExplorerHud : MonoBehaviour
         rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = position; rect.sizeDelta = size;
         var image = go.GetComponent<Image>(); image.color = ColorHex("#FFB800"); image.raycastTarget = true;
-        image.sprite = FieldGuidePresentation.RoundedPanelSprite; image.type = Image.Type.Sliced;
+        image.sprite = FieldGuidePresentation.OctagonalButtonSpriteForHeight(size.y); image.type = Image.Type.Sliced;
         var button = go.GetComponent<Button>(); button.targetGraphic = image; button.onClick.AddListener(SubmitSpecies);
-        var label = MakeText("Add Species Label", rect, "종 추가", 15, ColorHex("#171A1E"), Vector2.zero, size, TextAnchor.MiddleCenter);
+        var label = MakeText("Add Species Label", rect, "정보 매칭", 15, ColorHex("#171A1E"), Vector2.zero, size, TextAnchor.MiddleCenter);
         label.fontStyle = FontStyle.Bold;
     }
 
     private void SubmitSpecies()
     {
         if (string.IsNullOrEmpty(selectedCandidateId)) { SetIdentificationStatus("키워드를 조합해 종을 검색하고 후보를 선택하세요."); return; }
-        if (RevealManager.Instance == null || string.IsNullOrEmpty(RevealManager.Instance.IdentificationTargetId))
-        { SetIdentificationStatus("먼저 가까운 황금 표식에서 E로 단서를 조사하거나 L로 소리를 들으세요."); return; }
         JournalEntry candidate = FindEntry(selectedCandidateId);
-        bool trackedAnimal = selectedCandidateId == "robin_01" || selectedCandidateId == "raccoon_dog_01" || selectedCandidateId == "nuthatch_01" || selectedCandidateId == "badger_01";
-        if (trackedAnimal && !FieldGuideExperienceUI.IsPageComplete(selectedCandidateId))
-        { SetIdentificationStatus("쌍안경·발자국·소리 관찰로 8개 현장 기록을 모아야 페이지가 완성됩니다."); return; }
-        bool correct = RevealManager.Instance.TryIdentify(selectedCandidateId);
-        SetIdentificationStatus(correct ? candidate.name + " 정답! 동물이 선명해지고 있습니다." : "현재 들은 소리나 발자국과 다른 종입니다. 특징을 다시 살펴보세요.");
+        if (RevealManager.IsAlreadyRevealed(selectedCandidateId))
+        {
+            SetIdentificationStatus("이미 확인한 종입니다: " + (candidate != null ? candidate.name : selectedCandidateId));
+            return;
+        }
+        string displayName = selectedCandidateId == "raccoon_dog_01" ? "너구리" : candidate != null ? candidate.name : selectedCandidateId;
+        AnimalPhotoPickerUI.Open(selectedCandidateId, displayName);
     }
 
     private void BuildObservationPrompt()
@@ -951,7 +974,11 @@ public sealed class ExplorerHud : MonoBehaviour
         rect.sizeDelta = dimensions;
 
         var text = gameObject.GetComponent<Text>();
-        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        bool partOfCodexPanel = panelRect != null && parent != null &&
+            (parent == panelRect || parent.IsChildOf(panelRect));
+        text.font = partOfCodexPanel && GetCodexFont() != null
+            ? GetCodexFont()
+            : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         text.text = value;
         text.fontSize = size;
         text.color = color;
@@ -961,6 +988,12 @@ public sealed class ExplorerHud : MonoBehaviour
         text.supportRichText = false;
         text.raycastTarget = false;
         return text;
+    }
+
+    private static Font GetCodexFont()
+    {
+        if (codexFont == null) codexFont = Resources.Load<Font>("FieldEvidenceBook/Pretendard-SemiBold");
+        return codexFont;
     }
 
     private RawImage MakeRawImage(string name, Transform parent, Vector2 position, Vector2 size)

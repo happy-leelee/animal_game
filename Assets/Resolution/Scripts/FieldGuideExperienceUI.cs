@@ -59,13 +59,13 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
     private static readonly Color Gold = Hex("#FFB800");
     private static readonly string SavePrefix = "NatureReveal.FieldGuide.";
     private const string ObservationProgressVersionKey = "NatureReveal.FieldGuide.ObservationProgressVersion";
-    private static readonly string[] ProfileIdsForSave = { "raccoon_dog_01", "nuthatch_01", "robin_01", "badger_01" };
+    private static readonly string[] ProfileIdsForSave = { "raccoon_dog_01", "nuthatch_01", "robin_01", "badger_01", "weasel_01" };
     private static FieldGuideExperienceUI instance;
 
     private readonly Profile[] profiles = CreateProfiles();
-    private readonly int[] progress = new int[4];
-    private readonly string[,] savedAnswers = new string[4, 8];
-    private readonly string[] memos = new string[4];
+    private readonly int[] progress = new int[5];
+    private readonly string[,] savedAnswers = new string[5, 8];
+    private readonly string[] memos = new string[5];
     private readonly Dictionary<string, Texture2D> artCache = new Dictionary<string, Texture2D>();
 
     private RectTransform book;
@@ -700,16 +700,24 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
         Color transparent = new Color(0, 0, 0, 0);
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) texture.SetPixel(x, y, transparent);
         float s = size / 256f;
-        Color revealedBase = profile.id == "nuthatch_01" ? Hex("#607C8E") :
+        Color revealedBase = profile.id == "weasel_01" ? Hex("#927451") : profile.id == "nuthatch_01" ? Hex("#607C8E") :
             profile.id == "robin_01" ? Hex("#756248") :
             profile.id == "badger_01" ? Hex("#77736A") : Hex("#897A61");
-        Color revealedDetail = profile.id == "robin_01" ? Hex("#CE7446") :
+        Color revealedDetail = profile.id == "weasel_01" ? Hex("#D5C7AC") : profile.id == "robin_01" ? Hex("#CE7446") :
             profile.id == "badger_01" ? Hex("#E7E1D4") :
             profile.id == "nuthatch_01" ? Hex("#D29367") : Hex("#C8B79B");
         Color baseColor = Color.Lerp(Hex("#65685C"), revealedBase, clarity);
         Color detail = Color.Lerp(Hex("#7C7E73"), revealedDetail, clarity);
 
-        if (profile.id == "raccoon_dog_01")
+        if (profile.id == "weasel_01")
+        {
+            FillEllipse(texture, 114, 116, 94, 37, baseColor, s);
+            FillEllipse(texture, 190, 139, 42, 31, baseColor, s);
+            FillEllipse(texture, 213, 145, 20, 16, detail, s);
+            FillEllipse(texture, 180, 163, 9, 9, detail, s);
+            if (clear) { FillEllipse(texture, 208, 149, 4, 4, Ink, s); DrawLine(texture, 52, 112, 25, 98, 7, baseColor, s); }
+        }
+        else if (profile.id == "raccoon_dog_01")
         {
             FillEllipse(texture, 113, 108, 92, 63, baseColor, s);
             FillEllipse(texture, 176, 142, 49, 45, clear ? Hex("#86745C") : baseColor, s);
@@ -817,7 +825,8 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
         GameObject go = new GameObject(name, typeof(RectTransform), typeof(Text));
         RectTransform rect = go.GetComponent<RectTransform>(); rect.SetParent(parent, false);
         rect.anchorMin = min; rect.anchorMax = max; rect.offsetMin = Vector2.zero; rect.offsetMax = Vector2.zero;
-        Text text = go.GetComponent<Text>(); text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        Text text = go.GetComponent<Text>(); text.font = Resources.Load<Font>("FieldEvidenceBook/Pretendard-SemiBold");
+        if (text.font == null) text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         text.text = value; text.fontSize = fontSize; text.color = color; text.alignment = alignment;
         text.fontStyle = style; text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Truncate;
         text.supportRichText = false; text.raycastTarget = false;
@@ -981,6 +990,17 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
                 C("발톱", "앞발은 어떤 일을 하기에 알맞나요?", "발자국과 흙을 긁은 흔적을 살펴보세요", "긴 발톱으로 팜", "긴 발톱으로 팜", "짧은 발톱으로 나무를 탐", "물갈퀴로 헤엄침"),
                 C("발자국", "발자국에서 발가락은 몇 개 보이나요?", "흙에 찍힌 발가락 자국을 세어보세요", "5개", "3개", "4개", "5개"),
                 C("굴 파기", "주변 땅에 어떤 흔적을 남기나요?", "굴 입구의 흙더미를 관찰하세요", "땅을 팜", "땅을 팜", "나무껍질을 쪼음", "수면을 헤엄침")
+            }),
+            new Profile("weasel_01", "족제비", "포유류  ·  족제비과", new[]
+            {
+                C("분류", "이 생물은 어떤 무리에 속하나요?", "털과 몸의 구조를 관찰하세요", "포유류", "포유류", "조류", "파충류"),
+                C("털빛", "몸에서 어떤 색이 보이나요?", "등과 배의 털빛을 비교하세요", "갈색과 흰색", "갈색과 흰색", "회색과 검은색", "초록색과 노란색"),
+                C("크기", "몸집은 어느 정도인가요?", "풀잎이나 주변 흔적과 비교하세요", "작음", "작음", "중간", "큼"),
+                C("활동 시간", "주로 언제 움직이나요?", "발견 시각과 주변 흔적을 확인하세요", "야행성", "주행성", "야행성", "한낮에만 활동"),
+                C("사는 곳", "어떤 곳을 지나 다니나요?", "풀숲과 좁은 은신처를 살펴보세요", "풀숲과 덤불", "큰 나무", "풀숲과 덤불", "물속"),
+                C("몸의 형태", "몸은 어떤 모양인가요?", "머리부터 꼬리까지의 모습을 보세요", "길고 가늘며 유연함", "길고 가늘며 유연함", "짧고 둥근 몸", "날개가 있는 몸"),
+                C("발자국", "발자국에서 발가락은 몇 개 보이나요?", "흙에 찍힌 발가락 자국을 세어보세요", "5개", "3개", "4개", "5개"),
+                C("이동", "좁은 틈을 만났을 때 어떻게 하나요?", "몸을 낮추고 지나가는 모습을 살펴보세요", "좁은 틈을 통과함", "좁은 틈을 통과함", "나무를 쪼아 구멍을 냄", "물 위를 헤엄침")
             })
         };
     }

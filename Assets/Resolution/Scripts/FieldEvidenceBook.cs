@@ -21,6 +21,15 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         public string imageFile;
         public string recordedAt;
         public bool showsFootprints;
+        public List<string> capturedAnimalIds = new List<string>();
+    }
+
+    [Serializable]
+    public sealed class AnimalPhotoSummary
+    {
+        public string id;
+        public string title;
+        public List<string> animalIds;
     }
 
     [Serializable]
@@ -33,12 +42,16 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     private const string GallerySpriteResource = "FieldEvidenceBook/EvidenceBookGalleryTransparent";
     private const string DetailSpriteResource = "FieldEvidenceBook/EvidenceBookDetailTransparent";
     private const string IndexTabSpriteResource = "FieldEvidenceBook/EvidenceBookIndexTab";
+    private const string EvidenceFontResource = "FieldEvidenceBook/PilGi";
     private static bool sessionStorageCleared;
+    private static Font evidenceFont;
+    private static bool evidenceFontIsDynamic;
     private readonly List<Entry> entries = new List<Entry>();
     private Section section = Section.Pictures;
     private Entry selected;
     private bool captureInProgress;
     private RectTransform bookPanel;
+    private GameObject evidenceOpenButton;
     private RectTransform detailRoot;
     private Image backgroundImage;
     private Sprite galleryBackground;
@@ -53,6 +66,8 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     private InputField notesField;
     private Button deletePhotoButton;
     private Texture2D loadedPhoto;
+    private int lastClickedPhotoSlot = -1;
+    private float lastPhotoClickTime = -1f;
     private readonly List<Texture2D> rowThumbnails = new List<Texture2D>();
     private readonly List<PhotoSlot> photoSlots = new List<PhotoSlot>(PhotoSlotCount);
     private readonly List<Button> sectionTabs = new List<Button>(3);
@@ -68,6 +83,27 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     }
 
     public static bool IsOpen { get; private set; }
+    public static List<AnimalPhotoSummary> GetAnimalPhotoSummaries()
+    {
+        var photos = new List<AnimalPhotoSummary>();
+        if (instance == null) return photos;
+        foreach (Entry entry in instance.entries)
+        {
+            if (entry == null || entry.section != Section.Pictures.ToString() ||
+                string.IsNullOrEmpty(entry.imageFile) || entry.capturedAnimalIds == null || entry.capturedAnimalIds.Count == 0)
+                continue;
+            photos.Add(new AnimalPhotoSummary { id = entry.id, title = entry.title, animalIds = new List<string>(entry.capturedAnimalIds) });
+        }
+        return photos;
+    }
+
+    public static Texture2D LoadAnimalPhotoImage(string evidenceId)
+    {
+        if (instance == null || string.IsNullOrEmpty(evidenceId)) return null;
+        Entry entry = instance.entries.Find(item => item != null && item.id == evidenceId && item.section == Section.Pictures.ToString());
+        if (entry == null || string.IsNullOrEmpty(entry.imageFile)) return null;
+        return LoadPhoto(Path.Combine(ImageFolder, entry.imageFile));
+    }
     public static bool IsTyping => instance != null &&
         ((instance.notesField != null && instance.notesField.isFocused) ||
          (instance.titleField != null && instance.titleField.isFocused));
@@ -80,6 +116,20 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     public static void OpenFromGuide()
     {
         if (instance != null) instance.SetOpen(true);
+    }
+
+    public static void SetOpenButtonVisible(bool visible)
+    {
+        if (instance != null && instance.evidenceOpenButton != null)
+            instance.evidenceOpenButton.SetActive(visible);
+    }
+
+    public static void RemoveOpenButtonsOutsideForest()
+    {
+        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Forest") return;
+        foreach (Button button in FindObjectsByType<Button>(FindObjectsSortMode.None))
+            if (button != null && button.gameObject.name == "Evidence Book Button")
+                Destroy(button.gameObject);
     }
 
     private void Awake()
@@ -100,6 +150,9 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         sessionStorageCleared = false;
         ClearSessionData();
         sessionStorageCleared = true;
+        AnimalIdentificationSession.Clear();
+        FieldGuideExperienceUI.ResetSavedProgress();
+        RevealManager.ResetProgressForNewRun();
     }
 
     public static void ClearSessionData()
@@ -123,7 +176,16 @@ public sealed class FieldEvidenceBook : MonoBehaviour
 
     private void Start()
     {
-        Canvas canvas = FindAnyObjectByType<Canvas>();
+        Canvas canvas = GetComponentInParent<Canvas>();
+        if (canvas == null)
+        {
+            foreach (Canvas candidate in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+                if (candidate != null && candidate.gameObject.scene == gameObject.scene)
+                {
+                    canvas = candidate;
+                    break;
+                }
+        }
         if (canvas == null) return;
         Transform rootCanvas = canvas.rootCanvas != null ? canvas.rootCanvas.transform : canvas.transform;
         CreateBook(rootCanvas);
@@ -138,12 +200,19 @@ public sealed class FieldEvidenceBook : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (bookPanel != null && bookPanel.gameObject.scene != gameObject.scene)
+            Destroy(bookPanel.gameObject);
+        if (evidenceOpenButton != null && evidenceOpenButton.scene != gameObject.scene)
+            Destroy(evidenceOpenButton);
         if (instance == this) { instance = null; IsOpen = false; }
         if (loadedPhoto != null) Destroy(loadedPhoto);
         foreach (Texture2D thumbnail in rowThumbnails) if (thumbnail != null) Destroy(thumbnail);
         if (actionTabSprite != null) Destroy(actionTabSprite);
         if (openButtonSprite != null) Destroy(openButtonSprite);
         if (openButtonTexture != null) Destroy(openButtonTexture);
+        if (evidenceFontIsDynamic && evidenceFont != null) Destroy(evidenceFont);
+        evidenceFont = null;
+        evidenceFontIsDynamic = false;
     }
 
     public static void CaptureCurrentView()
@@ -187,10 +256,12 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         RenderTexture previousTarget = view.targetTexture;
         RenderTexture previousActive = RenderTexture.active;
         Texture2D image = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+        List<string> capturedAnimals = new List<string>();
         try
         {
             view.targetTexture = target;
             view.Render();
+            capturedAnimals = AnimalPhotoCoverage.FindQualifyingAnimalIds(view);
             RenderTexture.active = target;
             image.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
             image.Apply();
@@ -202,7 +273,6 @@ public sealed class FieldEvidenceBook : MonoBehaviour
             RenderTexture.ReleaseTemporary(target);
         }
 
-        bool footprint = CenterRayLooksAtFootprints(view);
         string id = Guid.NewGuid().ToString("N");
         string fileName = id + ".png";
         File.WriteAllBytes(Path.Combine(ImageFolder, fileName), image.EncodeToPNG());
@@ -211,13 +281,14 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         entries.Add(new Entry
         {
             id = id, section = Section.Pictures.ToString(), imageFile = fileName,
-            title = footprint ? "너구리 발자국 사진" : "숲에서 촬영한 사진",
+            title = capturedAnimals.Count > 0 ? "동물 촬영 사진" : "숲에서 촬영한 사진",
             note = string.Empty,
-            recordedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), showsFootprints = footprint
+            recordedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), showsFootprints = false,
+            capturedAnimalIds = capturedAnimals
         });
         Save();
         captureInProgress = false;
-        ExplorerHud.ReportEvidence(footprint ? "발자국 사진 촬영 · 현장 기록에 저장됨" : "사진 촬영 · 현장 기록에 저장됨");
+        ExplorerHud.ReportEvidence(capturedAnimals.Count > 0 ? "동물 사진 촬영 · 현장 기록에 저장됨" : "사진 촬영 · 70% 이상 동물이 담기지 않음");
     }
 
     private static bool CenterRayLooksAtFootprints(Camera view)
@@ -245,11 +316,12 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     private void CreateOpenButton(Transform canvas)
     {
         GameObject buttonObject = new GameObject("Evidence Book Button", typeof(RectTransform), typeof(Image), typeof(Button));
+        evidenceOpenButton = buttonObject;
         RectTransform rect = buttonObject.GetComponent<RectTransform>();
         rect.SetParent(canvas, false);
         rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
         rect.pivot = new Vector2(0f, 1f);
-        rect.anchoredPosition = new Vector2(30f, -390f);
+        rect.anchoredPosition = new Vector2(28f, -28f);
         rect.sizeDelta = new Vector2(154f, 46f);
         Image image = buttonObject.GetComponent<Image>();
         image.sprite = openButtonSprite;
@@ -260,7 +332,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         button.targetGraphic = image;
         button.transition = Selectable.Transition.None;
         button.onClick.AddListener(() => SetOpen(!IsOpen));
-        Font font = Resources.Load<Font>("FieldEvidenceBook/Pretendard-SemiBold");
+        Font font = GetEvidenceFont(16);
         Text label = MakeText("Evidence Label", rect, "증거 수첩", 16, Hex("#40352A"), Vector2.zero, rect.sizeDelta, TextAnchor.MiddleCenter);
         if (font != null) label.font = font;
         label.fontStyle = FontStyle.Bold;
@@ -372,7 +444,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
             buttonImage.color = Color.clear;
             Button button = slotObject.GetComponent<Button>();
             button.targetGraphic = buttonImage;
-            button.onClick.AddListener(() => SelectSlot(slotIndex));
+            button.onClick.AddListener(() => HandlePhotoSlotClick(slotIndex));
 
             GameObject photoObject = new GameObject("Photo", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
             RectTransform photoRect = photoObject.GetComponent<RectTransform>();
@@ -403,7 +475,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         Section[] sections = { Section.Footprints, Section.Pictures, Section.Sounds };
         float[] tops = { 0.16f, 0.34f, 0.52f };
         Color[] colors = { Hex("#ACAB8C"), Hex("#D0A765"), Hex("#8A9BA5") };
-        Font tabFont = Resources.Load<Font>("FieldEvidenceBook/Pretendard-SemiBold");
+        Font tabFont = GetEvidenceFont(18);
 
         for (int i = 0; i < labels.Length; i++)
         {
@@ -436,6 +508,8 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     {
         if (bookPanel == null) return;
         selected = null;
+        lastClickedPhotoSlot = -1;
+        lastPhotoClickTime = -1f;
         foreach (Texture2D thumbnail in rowThumbnails) if (thumbnail != null) Destroy(thumbnail);
         rowThumbnails.Clear();
         if (loadedPhoto != null) { Destroy(loadedPhoto); loadedPhoto = null; }
@@ -474,12 +548,36 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         ShowGrid();
     }
 
-    private void SelectSlot(int index)
+    private void HandlePhotoSlotClick(int index)
     {
         List<Entry> visible = entries.FindAll(item => section == Section.Footprints
             ? item.showsFootprints : section == Section.Pictures
                 ? item.section == Section.Pictures.ToString() : item.section == Section.Sounds.ToString());
-        if (index >= 0 && index < visible.Count) SelectEntry(visible[index]);
+        if (index < 0 || index >= visible.Count) return;
+
+        Entry item = visible[index];
+        // Sound records are not photographs, so retain their one-click detail view.
+        if (string.IsNullOrEmpty(item.imageFile))
+        {
+            lastClickedPhotoSlot = -1;
+            lastPhotoClickTime = -1f;
+            SelectEntry(item);
+            return;
+        }
+
+        bool isDoubleClick = lastClickedPhotoSlot == index &&
+                             Time.unscaledTime - lastPhotoClickTime <= 0.4f;
+        selected = item;
+        if (isDoubleClick)
+        {
+            lastClickedPhotoSlot = -1;
+            lastPhotoClickTime = -1f;
+            ShowSelected();
+            return;
+        }
+
+        lastClickedPhotoSlot = index;
+        lastPhotoClickTime = Time.unscaledTime;
     }
 
     private void SelectEntry(Entry item) { selected = item; ShowSelected(); }
@@ -691,7 +789,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         button.targetGraphic = image;
         button.transition = Selectable.Transition.None;
         button.onClick.AddListener(action);
-        Font font = Resources.Load<Font>("FieldEvidenceBook/Pretendard-SemiBold");
+        Font font = GetEvidenceFont(17);
         Text text = MakeText("Action Label", rect, label, 17, Hex("#40352A"), Vector2.zero, Vector2.zero, TextAnchor.MiddleCenter);
         if (font != null) text.font = font;
         Stretch(text.rectTransform);
@@ -730,7 +828,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     private static InputField MakeNormalizedInput(string name, Transform parent, float left, float top,
         float right, float bottom, string placeholderText, int fontSize, bool multiline, TextAnchor alignment)
     {
-        Font evidenceFont = Resources.Load<Font>("FieldEvidenceBook/Pretendard-SemiBold");
+        Font evidenceFont = GetEvidenceFont(fontSize);
         GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(InputField));
         RectTransform rect = go.GetComponent<RectTransform>();
         rect.SetParent(parent, false);
@@ -767,7 +865,20 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     {
         GameObject go = new GameObject(name, typeof(RectTransform), typeof(Text));
         RectTransform rect = go.GetComponent<RectTransform>(); rect.SetParent(parent, false); rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f); rect.pivot = new Vector2(0f, 1f); rect.anchoredPosition = position; rect.sizeDelta = dimensions;
-        Text text = go.GetComponent<Text>(); text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); text.text = value; text.fontSize = size; text.color = color; text.alignment = anchor; text.raycastTarget = false; text.supportRichText = false; return text;
+        Text text = go.GetComponent<Text>(); text.font = GetEvidenceFont(size); text.text = value; text.fontSize = size; text.color = color; text.alignment = anchor; text.raycastTarget = false; text.supportRichText = false; return text;
+    }
+
+    private static Font GetEvidenceFont(int fontSize)
+    {
+        if (evidenceFont != null) return evidenceFont;
+        evidenceFont = Resources.Load<Font>(EvidenceFontResource);
+        if (evidenceFont != null) return evidenceFont;
+        if (evidenceFont == null)
+        {
+            evidenceFont = Font.CreateDynamicFontFromOSFont("PilGi", fontSize);
+            evidenceFontIsDynamic = evidenceFont != null;
+        }
+        return evidenceFont != null ? evidenceFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
     }
 
     private static Color Hex(string value)
