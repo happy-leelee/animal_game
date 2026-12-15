@@ -9,7 +9,7 @@ using UnityEngine.UI;
 /// <summary>Translucent field-guide overlay, clickable keyword groups, and top-left controls.</summary>
 public sealed class FieldGuidePresentation : MonoBehaviour
 {
-    private static readonly string[] Categories = { "분류", "색깔", "크기", "흔적 특징", "서식 공간" };
+    private static readonly string[] Categories = { "분류", "색깔", "크기", "발가락 개수", "서식 공간" };
     private static readonly string[] SizeOptions = { "작음", "중간", "큼" };
     private static readonly string[] HabitatOptions = { "큰나무", "덤불", "땅속굴", "물가", "해안" };
     private static readonly string[] ColorLabels = { "검은색", "회색", "흰색", "누런색/갈색", "붉은색/적갈색", "노란색", "올리브색", "파란색", "주황색" };
@@ -43,6 +43,11 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private float transitionFromOffset;
     private float transitionTargetOffset;
     private const float TransitionDuration = 0.22f;
+    private const float CategoryButtonHeight = 44f;
+    private const float CategoryButtonGap = 10f;
+    private const float SmallButtonHeight = CategoryButtonHeight * .9f;
+    private const float UtilityButtonHeight = CategoryButtonHeight * .8f;
+    private const float OptionTopGap = 34f;
     private static readonly Vector2 NotesPanelExpandedSize = new Vector2(400f, 300f);
     private static readonly Vector2 NotesPanelCollapsedSize = new Vector2(44f, 36f);
 
@@ -55,6 +60,17 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         return GetOctagonSprite(cut);
     }
 
+    public static Vector2 GetSharedPanelSize()
+    {
+        return instance != null ? new Vector2(instance.PanelWidth(), instance.PanelHeight()) : new Vector2(1843f, 820f);
+    }
+
+    public static Vector2 GetMatchButtonCenterPosition()
+    {
+        float panelHeight = instance != null ? instance.PanelHeight() : 820f;
+        return new Vector2(0f, panelHeight * .5f - 664f - SmallButtonHeight * .5f);
+    }
+
     public static void SetGuideOpen(bool open)
     {
         if (instance != null) instance.Transition(open);
@@ -64,7 +80,6 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private RectTransform keywordRoot;
     private InputField searchField;
     private Text guideHeader;
-    private Button panelTabButton;
     private GameObject topLeftControls;
     private RectTransform topLeftControlsRect;
     private GameObject topLeftControlsBody;
@@ -74,7 +89,6 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private bool topLeftControlsCollapsed;
     private int activeCategory;
     private readonly HashSet<string> selectedKeywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    private Button recordsButton;
     private Button recordsCloseButton;
     private RectTransform recordsPanel;
     private RectTransform recordsViewport;
@@ -83,11 +97,26 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private bool showingRecords;
     private readonly HashSet<string> selectedColors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private Text colorSelectionCount;
-    private InputField trackSearchInput;
-    private Text selectedTrackText;
-    private string selectedTrackCharacteristic;
+    private Text choiceSummaryText;
+    private readonly Dictionary<Button, HoverButtonStyle> hoverButtonStyles = new Dictionary<Button, HoverButtonStyle>();
     private int selectedToeCount = 1;
     private bool toeFilterSelected;
+
+    private sealed class HoverButtonStyle
+    {
+        public Button button;
+        public Image image;
+        public Text label;
+        public Color normalColor;
+        public Color hoverColor;
+        public Color normalText;
+        public Color hoverText;
+        public bool persistentSelection;
+        public bool cooldownAfterClick;
+        public Func<bool> isSelected;
+        public bool pointerInside;
+        public float hoverBlockedUntil;
+    }
 
     private void Start()
     {
@@ -127,8 +156,8 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         }
 
         BuildTopLeftNotes();
-        BuildGuideCloseTab();
         BuildKeywordControls();
+        AnimalPhotoPickerUI.AttachEmbedded(journalPanel);
         BuildTechFrame();
         BuildRecordsPanel();
         LayoutPanel();
@@ -167,6 +196,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         transitionTargetOffset = open ? 0f : PanelWidth();
         if (open)
         {
+            AnimalPhotoPickerUI.RefreshEmbeddedGallery();
             FieldEvidenceBook.SetOpenButtonVisible(false);
             if (topLeftControls != null) topLeftControls.SetActive(false);
             journalPanel.gameObject.SetActive(true);
@@ -175,7 +205,6 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             panelCanvasGroup.blocksRaycasts = true;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-            if (panelTabButton != null) panelTabButton.gameObject.SetActive(true);
         }
         else if (panelCanvasGroup != null)
         {
@@ -200,6 +229,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         if (panelCanvasGroup != null) panelCanvasGroup.alpha = Mathf.Lerp(transitionFromAlpha, targetAlpha, eased);
         transitionOffset = Mathf.Lerp(transitionFromOffset, transitionTargetOffset, eased);
         LayoutPanel();
+        RefreshHoverButtonStyles();
         if (t >= 1f && !opening)
         {
             journalPanel.gameObject.SetActive(false);
@@ -243,10 +273,9 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     {
         selectedKeywords.Clear();
         selectedColors.Clear();
-        selectedTrackCharacteristic = null;
         toeFilterSelected = false;
         if (searchField != null) searchField.text = "";
-        RefreshTrackSelection();
+        RefreshChoiceSummary();
         InvalidateSearchResults();
         ShowCategory(activeCategory);
         if (showingRecords) ToggleRecords();
@@ -311,7 +340,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         bodyRect.sizeDelta = NotesPanelExpandedSize;
 
         string[] keys = { "방향키", "마우스", "Q", "SPACE", "B", "P" };
-        string[] descriptions = { "이동", "시점 바꾸기", "증거 수첩 열기", "사진 찍기", "쌍안경 관찰", "도감 열기" };
+        string[] descriptions = { "이동", "시점 바꾸기", "관찰 기록 등록", "사진 찍기", "쌍안경 관찰", "도감 열기" };
         for (int i = 0; i < keys.Length; i++)
         {
             float y = 58f + i * 38f;
@@ -428,16 +457,6 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         if (topLeftCollapseGlyph != null) topLeftCollapseGlyph.text = topLeftControlsCollapsed ? "⌄" : "⌃";
     }
 
-    private void BuildGuideCloseTab()
-    {
-        panelTabButton = MakeButton("Quick Guide Edge Toggle", journalPanel, "‹");
-        RectTransform tabRect = panelTabButton.GetComponent<RectTransform>();
-        tabRect.anchorMin = tabRect.anchorMax = new Vector2(0f, .5f); tabRect.pivot = new Vector2(1f, .5f);
-        tabRect.anchoredPosition = new Vector2(2f, 0f); tabRect.sizeDelta = new Vector2(34f, 76f);
-        panelTabButton.onClick.AddListener(() => ExplorerHud.SetCodexPanelOpen(false));
-        panelTabButton.gameObject.SetActive(false);
-    }
-
     private void BuildKeywordControls()
     {
         guideHeader = journalPanel.GetComponentsInChildren<Text>(true).FirstOrDefault(t => t.name == "Objective");
@@ -460,6 +479,10 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         resetButton = MakeButton("Reset Keywords Button", journalPanel, "초기화");
         searchButton.onClick.AddListener(TransitionSearch);
         resetButton.onClick.AddListener(ResetSearch);
+        choiceSummaryText = MakeText("Selected Filters Summary", journalPanel, "선택한 관찰 조건 없음", 19,
+            ColorHex("#EAF8FFFF"), Vector2.zero, new Vector2(400f, 44f), TextAnchor.MiddleCenter);
+        choiceSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        choiceSummaryText.verticalOverflow = VerticalWrapMode.Truncate;
         ShowCategory(0);
     }
 
@@ -545,8 +568,6 @@ public sealed class FieldGuidePresentation : MonoBehaviour
 
     private void BuildRecordsPanel()
     {
-        recordsButton = MakeButton("My Observation Records Button", journalPanel, "내 관찰 기록");
-        recordsButton.onClick.AddListener(ToggleRecords);
         recordsPanel = new GameObject("My Observation Records", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
         recordsPanel.SetParent(journalPanel, false);
         var image = recordsPanel.GetComponent<Image>(); image.color = ColorHex("#20252DEE"); ApplyRounded(image);
@@ -599,18 +620,31 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             searchBackground.color = ColorHex("#082F4BCF");
             ApplyRounded(searchBackground);
         }
-        StyleButton(recordsButton, ColorHex("#24413F"), ColorHex("#00D2B8"));
-        StyleButton(searchButton, ColorHex("#303640"), ColorHex("#00D2B8"), true);
-        StyleButton(resetButton, ColorHex("#303640"), ColorHex("#FFB800"), true);
+        StyleButton(searchButton, ColorHex("#55BCE9D9"), ColorHex("#78D8F7EB"), true, ColorHex("#F0F8FC"));
+        RegisterHoverButton(searchButton, ColorHex("#55BCE9D9"), ColorHex("#78D8F7EB"),
+            ColorHex("#F0F8FC"), ColorHex("#10202B"), false, null, true);
+        StyleButton(resetButton, ColorHex("#F4F6F8"), ColorHex("#DCE8EE"), true, ColorHex("#111820"));
+        RegisterHoverButton(resetButton, ColorHex("#F4F6F8"), ColorHex("#CDEBFA"),
+            ColorHex("#111820"), ColorHex("#111820"), false, null, true);
         StyleButton(recordsCloseButton, ColorHex("#303640"), ColorHex("#00D2B8"));
-        StyleButton(panelTabButton, ColorHex("#20252D"), ColorHex("#00D2B8"));
         if (guideHeader != null) guideHeader.color = ColorHex("#F0F2F5");
 
         foreach (string buttonName in new[] { "Close Journal Button", "Add Species Button" })
         {
             Transform child = journalPanel.Find(buttonName);
             Button button = child != null ? child.GetComponent<Button>() : null;
-            if (button != null) StyleButton(button, buttonName == "Add Species Button" ? ColorHex("#FFB800") : ColorHex("#303640"), ColorHex("#00D2B8"));
+            if (button != null)
+            {
+                bool matchButton = buttonName == "Add Species Button";
+                Color normal = matchButton ? ColorHex("#B8F0C8") : ColorHex("#C53939");
+                Color hover = matchButton ? ColorHex("#D9F8E1") : ColorHex("#EF5B5B");
+                Color textNormal = matchButton ? ColorHex("#16331F") : Color.white;
+                StyleButton(button, normal,
+                    matchButton ? ColorHex("#D9F8E1") : ColorHex("#00D2B8"), true,
+                    textNormal);
+                RegisterHoverButton(button, normal, hover, textNormal,
+                    matchButton ? ColorHex("#16331F") : Color.white, false, null, true);
+            }
         }
         Text status = journalPanel.Find("Identification Status") != null ? journalPanel.Find("Identification Status").GetComponent<Text>() : null;
         if (status != null) status.color = ColorHex("#C4CCD7");
@@ -618,7 +652,7 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         RefreshRecords();
     }
 
-    private static void StyleButton(Button button, Color normal, Color highlight, bool octagonal = true)
+    private static void StyleButton(Button button, Color normal, Color highlight, bool octagonal = true, Color? foreground = null)
     {
         if (button == null) return;
         Image image = button.GetComponent<Image>();
@@ -629,13 +663,83 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         }
         ColorBlock colors = button.colors;
         colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(highlight.r, highlight.g, highlight.b, .9f);
-        colors.pressedColor = ColorHex("#FFB800");
-        colors.selectedColor = colors.highlightedColor;
+        colors.highlightedColor = Color.white;
+        colors.pressedColor = Color.white;
+        colors.selectedColor = Color.white;
         colors.disabledColor = new Color(normal.r, normal.g, normal.b, .45f);
         button.colors = colors;
         Text label = button.GetComponentInChildren<Text>();
-        if (label != null) label.color = highlight.r > .9f && highlight.g > .5f ? ColorHex("#171A1E") : ColorHex("#F0F2F5");
+        if (label != null)
+        {
+            label.color = foreground ?? (normal.r + normal.g + normal.b > 2.1f ? ColorHex("#171A1E") : ColorHex("#F0F2F5"));
+            CenterButtonLabel(label);
+        }
+    }
+
+    private void RegisterHoverButton(Button button, Color normal, Color hover, Color normalText,
+        Color hoverText, bool persistentSelection, Func<bool> isSelected, bool cooldownAfterClick)
+    {
+        if (button == null) return;
+        HoverButtonStyle style = new HoverButtonStyle
+        {
+            button = button,
+            image = button.GetComponent<Image>(),
+            label = button.GetComponentInChildren<Text>(),
+            normalColor = normal,
+            hoverColor = hover,
+            normalText = normalText,
+            hoverText = hoverText,
+            persistentSelection = persistentSelection,
+            isSelected = isSelected,
+            cooldownAfterClick = cooldownAfterClick
+        };
+        hoverButtonStyles[button] = style;
+        Outline outline = button.GetComponent<Outline>();
+        if (outline == null) outline = button.gameObject.AddComponent<Outline>();
+        outline.enabled = true;
+        outline.effectColor = ColorHex("#65D9FFDE");
+        outline.effectDistance = new Vector2(2f, -2f);
+        outline.useGraphicAlpha = true;
+
+        EventTrigger trigger = button.GetComponent<EventTrigger>();
+        if (trigger == null) trigger = button.gameObject.AddComponent<EventTrigger>();
+        if (trigger.triggers == null) trigger.triggers = new List<EventTrigger.Entry>();
+        EventTrigger.Entry enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+        enter.callback.AddListener(_ =>
+        {
+            style.pointerInside = true;
+            RenderHoverButton(style);
+        });
+        trigger.triggers.Add(enter);
+        EventTrigger.Entry exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+        exit.callback.AddListener(_ =>
+        {
+            style.pointerInside = false;
+            RenderHoverButton(style);
+        });
+        trigger.triggers.Add(exit);
+        button.onClick.AddListener(() =>
+        {
+            if (style.cooldownAfterClick) style.hoverBlockedUntil = Time.unscaledTime + 2f;
+            RenderHoverButton(style);
+        });
+        RenderHoverButton(style);
+    }
+
+    private static void RenderHoverButton(HoverButtonStyle style)
+    {
+        if (style == null || style.button == null) return;
+        bool blocked = Time.unscaledTime < style.hoverBlockedUntil;
+        bool selected = style.persistentSelection && style.isSelected != null && style.isSelected();
+        bool highlighted = selected || (style.pointerInside && !blocked);
+        if (style.image != null) style.image.color = highlighted ? style.hoverColor : style.normalColor;
+        if (style.label != null) style.label.color = highlighted ? style.hoverText : style.normalText;
+    }
+
+    private void RefreshHoverButtonStyles()
+    {
+        foreach (HoverButtonStyle style in hoverButtonStyles.Values)
+            if (style.pointerInside || style.persistentSelection) RenderHoverButton(style);
     }
 
     private static void ApplyRounded(Image image)
@@ -657,10 +761,9 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     private static void ApplyOctagonalButton(Image image)
     {
         if (image == null) return;
-        float height = image.rectTransform.rect.height > 0f ? image.rectTransform.rect.height : image.rectTransform.sizeDelta.y;
-        image.sprite = OctagonalButtonSpriteForHeight(height);
-        // 9-slicing preserves the corner bevel size so wide buttons keep long,
-        // straight top and bottom edges instead of stretched diagonal corners.
+        // Use the category buttons' bevel for every guide button, regardless of
+        // its row height, so keyword options match the large category buttons.
+        image.sprite = OctagonalButtonSpriteForHeight(44f);
         image.type = Image.Type.Sliced;
     }
 
@@ -736,6 +839,19 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         float canvasWidth = canvasRect != null ? canvasRect.rect.width : Screen.width;
         return Mathf.Max(360f, canvasWidth * .96f);
     }
+
+    private static float CategoryButtonWidth(float panelWidth)
+    {
+        return Mathf.Max(90f, (RightContentWidth(panelWidth) - CategoryButtonGap * (Categories.Length - 1)) / Categories.Length);
+    }
+
+    private static float SmallButtonWidth(float panelWidth)
+    {
+        return CategoryButtonWidth(panelWidth) * .5f;
+    }
+
+    private static float RightContentStartX(float panelWidth) => panelWidth * .35f;
+    private static float RightContentWidth(float panelWidth) => panelWidth - RightContentStartX(panelWidth) - 28f;
 
     private float PanelHeight()
     {
@@ -861,6 +977,8 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         button.colors = colors;
         Image image = button.GetComponent<Image>();
         if (image != null) image.color = Color.white;
+        Text label = button.GetComponentInChildren<Text>();
+        if (label != null) { label.fontSize = 15; label.fontStyle = FontStyle.Bold; CenterButtonLabel(label); }
         Outline glow = button.GetComponent<Outline>();
         if (selected && glow == null) glow = button.gameObject.AddComponent<Outline>();
         if (glow != null)
@@ -885,6 +1003,8 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         button.colors = colors;
         Image image = button.GetComponent<Image>();
         if (image != null) image.color = Color.white;
+        Text label = button.GetComponentInChildren<Text>();
+        if (label != null) CenterButtonLabel(label);
         ApplyKeywordGlow(button, selected);
     }
 
@@ -913,18 +1033,26 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             if (label != null) label.color = i == activeCategory ? ColorHex("#F1FBFFFF") : ColorHex("#D2F1FCFF");
         }
 
-        int columns = 4;
         if (category == 1) { ShowColorPicker(); return; }
         if (category == 3) { ShowTrackSearch(); return; }
         string[] keywords = GetKeywords(category);
+        float rightStart = RightContentStartX(PanelWidth());
+        float rightWidth = RightContentWidth(PanelWidth());
+        float buttonWidth = SmallButtonWidth(PanelWidth());
+        float gap = CategoryButtonGap;
+        int columns = Mathf.Clamp(Mathf.FloorToInt((rightWidth + gap) / (buttonWidth + gap)), 1, 8);
+        columns = Mathf.Min(columns, Mathf.Max(1, keywords.Length));
         for (int i = 0; i < keywords.Length; i++)
         {
             string keyword = keywords[i];
             var button = MakeButton("Keyword • " + keyword, keywordRoot, keyword);
             var rect = button.GetComponent<RectTransform>();
             int column = i % columns, row = i / columns;
-            rect.anchoredPosition = new Vector2(column * 106f, -row * 29f);
-            rect.sizeDelta = new Vector2(100f, 25f);
+            int rowStart = row * columns;
+            int rowCount = Mathf.Min(columns, keywords.Length - rowStart);
+            float rowWidth = rowCount * buttonWidth + (rowCount - 1) * gap;
+            rect.anchoredPosition = new Vector2(rightStart + (rightWidth - rowWidth) * .5f + column * (buttonWidth + gap), -OptionTopGap - row * (SmallButtonHeight + gap));
+            rect.sizeDelta = new Vector2(buttonWidth, SmallButtonHeight);
             bool selected = selectedKeywords.Contains(keyword);
             ApplyKeywordPalette(button, category, selected);
             var label = button.GetComponentInChildren<Text>();
@@ -937,14 +1065,16 @@ public sealed class FieldGuidePresentation : MonoBehaviour
     {
         colorSelectionCount = MakeText("Color Selection Count", keywordRoot,
             "최대 3개까지 선택하세요 (" + selectedColors.Count + "/3)", 13, ColorHex("#B7C0CA"),
-            new Vector2(0f, -8f), new Vector2(430f, 24f), TextAnchor.MiddleLeft);
+            new Vector2(RightContentStartX(PanelWidth()), -8f), new Vector2(RightContentWidth(PanelWidth()), 24f), TextAnchor.MiddleLeft);
 
         string[] labels = ColorLabels;
         string[] tokens = ColorTokens;
         float gap = 8f;
-        float cellWidth = Mathf.Max(48f, (PanelWidth() - 56f - gap * 2f) / 6f);
-        float colorRowWidth = 6f * cellWidth + 5f * gap;
-        float colorStartX = (PanelWidth() - colorRowWidth) * .5f - keywordRoot.anchoredPosition.x;
+        float rightWidth = RightContentWidth(PanelWidth());
+        float cellWidth = SmallButtonWidth(PanelWidth());
+        int columns = Mathf.Clamp(Mathf.FloorToInt((rightWidth + gap) / (cellWidth + gap)), 1, 8);
+        float colorRowWidth = columns * cellWidth + (columns - 1) * gap;
+        float colorStartX = RightContentStartX(PanelWidth()) + (rightWidth - colorRowWidth) * .5f;
         for (int i = 0; i < labels.Length; i++)
         {
             int index = i;
@@ -954,10 +1084,11 @@ public sealed class FieldGuidePresentation : MonoBehaviour
                 new Vector2(0f, 1f), new Vector2(0f, 1f), () => ToggleColorChoice(tokens[index]),
                 selected ? ColorHex("#43564F") : ColorHex("#252A30"), Color.white, 12);
             RectTransform tileRect = tile.GetComponent<RectTransform>();
-            int row = index / 6;
-            int rowCount = Mathf.Min(6, labels.Length - row * 6);
-            float rowOffset = (6f - rowCount) * (cellWidth + gap) * .5f;
-            tileRect.anchoredPosition = new Vector2(colorStartX + rowOffset + (index % 6) * (cellWidth + gap), -34f - row * 55f);
+            int row = index / columns;
+            int rowCount = Mathf.Min(columns, labels.Length - row * columns);
+            float rowWidth = rowCount * cellWidth + (rowCount - 1) * gap;
+            float rowOffset = (colorRowWidth - rowWidth) * .5f;
+            tileRect.anchoredPosition = new Vector2(colorStartX + rowOffset + (index % columns) * (cellWidth + gap), -OptionTopGap - row * (SmallButtonHeight + gap));
             tileRect.sizeDelta = new Vector2(cellWidth, 42f);
             Text tileLabel = tile.GetComponentInChildren<Text>();
             tileLabel.text = string.Empty;
@@ -965,18 +1096,24 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             if (tileImage != null) tileImage.color = Color.white;
             ColorBlock tileColors = tile.colors;
             tileColors.normalColor = baseColor;
-            tileColors.highlightedColor = Color.Lerp(baseColor, Color.white, .28f);
-            tileColors.selectedColor = Color.Lerp(baseColor, Color.white, .22f);
-            tileColors.pressedColor = Color.Lerp(baseColor, Color.white, .42f);
+            tileColors.highlightedColor = baseColor;
+            tileColors.selectedColor = baseColor;
+            tileColors.pressedColor = baseColor;
             tile.colors = tileColors;
-            ApplyKeywordGlow(tile, selected);
+            Outline tileOutline = tile.GetComponent<Outline>();
+            if (tileOutline == null) tileOutline = tile.gameObject.AddComponent<Outline>();
+            tileOutline.enabled = true;
+            tileOutline.effectColor = ColorHex("#65D9FF");
+            tileOutline.effectDistance = selected ? new Vector2(3f, -3f) : new Vector2(1.5f, -1.5f);
+            tileOutline.useGraphicAlpha = true;
         }
     }
 
     private void ToggleColorChoice(string token)
     {
         HashSet<string> tokens = ReadSearchTokens();
-        if (selectedColors.Contains(token))
+        bool wasSelected = selectedColors.Contains(token);
+        if (wasSelected)
         {
             selectedColors.Remove(token);
             tokens.Remove(token);
@@ -988,109 +1125,50 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             tokens.Add(token);
         }
         searchField.text = string.Join(", ", tokens.OrderBy(value => value, StringComparer.Ordinal));
-        ShowCategory(activeCategory);
+        RefreshChoiceSummary();
+        RefreshColorSelectionVisuals();
+        if (!wasSelected) ShowCategory(2);
+    }
+
+    private void RefreshColorSelectionVisuals()
+    {
+        if (colorSelectionCount != null)
+            colorSelectionCount.text = "최대 3개까지 선택하세요 (" + selectedColors.Count + "/3)";
+        if (keywordRoot == null) return;
+        for (int i = 0; i < keywordRoot.childCount; i++)
+        {
+            Transform child = keywordRoot.GetChild(i);
+            if (!child.name.StartsWith("Bird Color ", StringComparison.Ordinal)) continue;
+            string token = child.name.Substring("Bird Color ".Length);
+            bool selected = selectedColors.Contains(token);
+            Outline outline = child.GetComponent<Outline>();
+            if (outline == null) outline = child.gameObject.AddComponent<Outline>();
+            outline.enabled = true;
+            outline.effectColor = ColorHex("#65D9FF");
+            outline.effectDistance = selected ? new Vector2(3f, -3f) : new Vector2(1.5f, -1.5f);
+            outline.useGraphicAlpha = true;
+        }
     }
 
     private void ShowTrackSearch()
     {
-        float contentWidth = PanelWidth() - 56f;
-        float leftWidth = contentWidth * .53f;
-        float leftX = 28f;
-        float rightX = leftX + leftWidth + 24f;
-        float rightWidth = Mathf.Max(180f, PanelWidth() - rightX - 28f);
-        MakeText("Toe Count Label", keywordRoot, "발가락 개수", 15, ColorHex("#E4E8EE"),
-            new Vector2(leftX, 0f), new Vector2(leftWidth, 24f), TextAnchor.MiddleCenter);
-        for (int toe = 1; toe <= 4; toe++)
+        float rightWidth = RightContentWidth(PanelWidth());
+        float rightX = RightContentStartX(PanelWidth());
+        float toeButtonSize = UtilityButtonHeight;
+        float toeGap = CategoryButtonGap;
+        float toeRowWidth = 5f * toeButtonSize + 4f * toeGap;
+        for (int toe = 1; toe <= 5; toe++)
         {
             int captured = toe;
             Button button = MakeButton("Toe Count " + toe, keywordRoot, toe.ToString(), new Vector2(0f, 1f), new Vector2(0f, 1f),
                 () => SelectToeCount(captured), toeFilterSelected && selectedToeCount == toe ? GetCategoryAccent(3) : ColorHex("#303640"), Color.white, 14);
             RectTransform rect = button.GetComponent<RectTransform>(); rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0f, 1f);
-            rect.anchoredPosition = new Vector2(leftX + (leftWidth - 4f * 32f - 3f * 7f) * .5f + (toe - 1) * 39f, -25f);
-            rect.sizeDelta = new Vector2(32f, 27f);
-            Text label = button.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
+            rect.anchoredPosition = new Vector2(rightX + (rightWidth - toeRowWidth) * .5f + (toe - 1) * (toeButtonSize + toeGap), -OptionTopGap);
+            rect.sizeDelta = new Vector2(toeButtonSize, toeButtonSize);
+            Text label = button.GetComponentInChildren<Text>(); if (label != null) CenterButtonLabel(label);
             ApplyKeywordGlow(button, toeFilterSelected && selectedToeCount == toe);
         }
-        MakeText("Track Search Label", keywordRoot, "흔적 특징", 14, ColorHex("#E4E8EE"),
-            new Vector2(leftX, -59f), new Vector2(leftWidth, 24f), TextAnchor.MiddleCenter);
-        trackSearchInput = MakeSearchInput(keywordRoot, "특징을 입력하세요", new Vector2(leftX, -85f), new Vector2(leftWidth, 34f));
-        trackSearchInput.onValueChanged.AddListener(query =>
-        {
-            InvalidateSearchResults();
-            RefreshTrackSuggestions(query);
-        });
-        RectTransform suggestions = new GameObject("Track Search Suggestions", typeof(RectTransform)).GetComponent<RectTransform>();
-        suggestions.SetParent(keywordRoot, false); suggestions.anchorMin = suggestions.anchorMax = new Vector2(0f, 1f);
-        suggestions.pivot = new Vector2(0f, 1f); suggestions.anchoredPosition = new Vector2(leftX, -125f); suggestions.sizeDelta = new Vector2(leftWidth, 160f);
-        suggestions.name = "Track Search Suggestions";
-        GameObject selectionPanel = new GameObject("Selected Track Characteristic", typeof(RectTransform), typeof(Image));
-        RectTransform selectionRect = selectionPanel.GetComponent<RectTransform>();
-        selectionRect.SetParent(keywordRoot, false);
-        selectionRect.anchorMin = selectionRect.anchorMax = new Vector2(0f, 1f);
-        selectionRect.pivot = new Vector2(0f, 1f);
-        suggestions.sizeDelta = new Vector2(leftWidth, 160f);
-        selectionRect.anchoredPosition = new Vector2(rightX, -25f);
-        selectionRect.sizeDelta = new Vector2(rightWidth, 220f);
-        Image selectionBackground = selectionPanel.GetComponent<Image>();
-        selectionBackground.color = ColorHex("#5BA9C480");
-        ApplyRounded(selectionBackground);
-        Text selectedTrackHeading = MakeText("Selected Track Heading", selectionRect, "선택한 흔적 특징", 14,
-            ColorHex("#AEB8C4"), new Vector2(14f, -10f), new Vector2(250f, 26f), TextAnchor.MiddleLeft);
-        selectedTrackHeading.fontStyle = FontStyle.Bold;
-        selectedTrackText = MakeText("Selected Track Value", selectionRect, "아직 선택한 항목이 없습니다.", 16,
-            ColorHex("#F0F2F5"), new Vector2(14f, -44f), new Vector2(selectionRect.sizeDelta.x - 28f, 96f), TextAnchor.UpperLeft);
-        selectedTrackText.horizontalOverflow = HorizontalWrapMode.Wrap;
-        selectedTrackText.verticalOverflow = VerticalWrapMode.Overflow;
-        RefreshTrackSelection();
-        RefreshTrackSuggestions(string.Empty);
-    }
-
-    private void RefreshTrackSuggestions(string query)
-    {
-        if (keywordRoot == null) return;
-        Transform root = keywordRoot.Find("Track Search Suggestions");
-        if (root == null) return;
-        for (int i = root.childCount - 1; i >= 0; i--) Destroy(root.GetChild(i).gameObject);
-        if (string.IsNullOrWhiteSpace(query)) return;
-        string[] options = AnimalClueDatabase.SearchTraceCharacteristics(query);
-        if (options.Length == 0)
-        {
-            float leftWidth = (PanelWidth() - 56f) * .53f;
-            Text empty = MakeText("No Track Suggestions", root, "일치하는 흔적 특징이 없습니다.", 12,
-                ColorHex("#9AA4B2"), new Vector2((leftWidth - 300f) * .5f, 0f), new Vector2(300f, 26f), TextAnchor.MiddleCenter);
-            empty.raycastTarget = false;
-            return;
-        }
-        for (int i = 0; i < options.Length; i++)
-        {
-            string option = options[i];
-            Button suggestion = MakeButton("Track Suggestion " + i, root, option);
-            float leftWidth = (PanelWidth() - 56f) * .53f;
-            float suggestionWidth = Mathf.Max(120f, PanelWidth() >= 720f ? 150f : PanelWidth() * .28f - 11f);
-            RectTransform rect = suggestion.GetComponent<RectTransform>();
-            rect.anchoredPosition = new Vector2((leftWidth - suggestionWidth) * .5f, -i * 31f);
-            rect.sizeDelta = new Vector2(suggestionWidth, 27f);
-            Text label = suggestion.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
-            suggestion.onClick.AddListener(() => SelectTrackCharacteristic(option));
-        }
-    }
-
-    private void SelectTrackCharacteristic(string option)
-    {
-        if (!string.IsNullOrEmpty(selectedTrackCharacteristic))
-            RemoveSearchToken(selectedTrackCharacteristic);
-        selectedTrackCharacteristic = option;
-        AddSearchToken(option);
-        RefreshTrackSelection();
-    }
-
-    private void RefreshTrackSelection()
-    {
-        if (selectedTrackText == null) return;
-        selectedTrackText.text = string.IsNullOrEmpty(selectedTrackCharacteristic)
-            ? "아직 선택한 항목이 없습니다."
-            : selectedTrackCharacteristic;
     }
 
     private void SelectToeCount(int count)
@@ -1098,7 +1176,19 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         if (toeFilterSelected) RemoveSearchToken("발가락 " + selectedToeCount + "개");
         selectedToeCount = count; toeFilterSelected = true;
         AddSearchToken("발가락 " + count + "개");
+        RefreshChoiceSummary();
         ShowCategory(activeCategory);
+    }
+
+    private void RefreshChoiceSummary()
+    {
+        if (choiceSummaryText == null) return;
+        string[] tokens = (searchField != null ? searchField.text : string.Empty)
+            .Split(new[] { ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => value.Trim()).Where(value => value.Length > 0).ToArray();
+        choiceSummaryText.text = tokens.Length == 0
+            ? "선택한 관찰 조건 없음"
+            : "선택한 조건  ·  " + string.Join("  ·  ", tokens);
     }
 
     private void AddSearchToken(string token)
@@ -1148,7 +1238,8 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         foreach (string selected in tokens)
             if (Enumerable.Range(0, Categories.Length).SelectMany(GetKeywords).Contains(selected)) selectedKeywords.Add(selected);
         searchField.text = string.Join(", ", tokens.OrderBy(x => x, StringComparer.Ordinal));
-        ShowCategory(activeCategory);
+        RefreshChoiceSummary();
+        ShowCategory(!wasSelected && activeCategory < Categories.Length - 1 ? activeCategory + 1 : activeCategory);
     }
 
     private Button MakeButton(string objectName, Transform parent, string labelText)
@@ -1196,20 +1287,34 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         journalPanel.sizeDelta = new Vector2(PanelWidth(), PanelHeight());
 
         float width = journalPanel.rect.width;
-        Place("Search Background", new Vector2(28f, -140f), new Vector2(width - 56f, 42f));
-        float searchActionsY = activeCategory == 1 ? -414f : activeCategory == 3 ? -460f : -334f;
-        float searchResultsY = activeCategory == 1 ? -456f : activeCategory == 3 ? -500f : -376f;
-        float statusY = activeCategory == 1 ? -594f : activeCategory == 3 ? -616f : -514f;
-        float addSpeciesY = activeCategory == 1 ? -642f : activeCategory == 3 ? -664f : -562f;
-        float actionWidth = Mathf.Min(320f, (width - 72f) * .34f);
-        float actionGap = 18f;
-        float actionStartX = (width - actionWidth * 2f - actionGap) * .5f;
-        Place("Search Keywords Button", new Vector2(actionStartX, searchActionsY), new Vector2(actionWidth, 32f));
-        Place("Reset Keywords Button", new Vector2(actionStartX + actionWidth + actionGap, searchActionsY), new Vector2(actionWidth, 32f));
-        Place("Compact Search Results", new Vector2(18f, searchResultsY), new Vector2(width - 36f, activeCategory == 3 ? 108f : 132f));
-        Place("Identification Status", new Vector2(18f, statusY), new Vector2(width - 36f, 40f));
-        Place("Add Species Button", new Vector2(18f, addSpeciesY), new Vector2(width - 36f, 38f));
-        Place("Close Journal Button", new Vector2(width - 30f, -20f), new Vector2(38f, 38f));
+        float rightStart = RightContentStartX(width);
+        float rightWidth = RightContentWidth(width);
+        Place("Search Background", Vector2.zero, Vector2.zero);
+        const float searchActionsY = -465f;
+        const float searchResultsY = -520f;
+        float statusY = -PanelHeight() * .83f;
+        float addSpeciesY = -PanelHeight() * .90f;
+        float resultsWidth = rightWidth * .8f;
+        float resultsStartX = rightStart + (rightWidth - resultsWidth) * .5f;
+        float actionWidth = Mathf.Min(SmallButtonWidth(width) * 1.35f, 190f);
+        float actionGap = CategoryButtonGap;
+        float actionStartX = resultsStartX + (resultsWidth - actionWidth * 2f - actionGap) * .5f;
+        Place("Search Keywords Button", new Vector2(actionStartX, searchActionsY), new Vector2(actionWidth, SmallButtonHeight));
+        Place("Reset Keywords Button", new Vector2(actionStartX + actionWidth + actionGap, searchActionsY), new Vector2(actionWidth, SmallButtonHeight));
+        Place("Compact Search Results", new Vector2(resultsStartX, searchResultsY), new Vector2(resultsWidth, 112f));
+        Place("Identification Status", new Vector2(resultsStartX, statusY), new Vector2(resultsWidth, 30f));
+        float matchWidth = Mathf.Min(SmallButtonWidth(width) * 1.7f, 240f);
+        Place("Add Species Button", new Vector2(rightStart + (rightWidth - matchWidth) * .5f, addSpeciesY),
+            new Vector2(matchWidth, SmallButtonHeight));
+        Transform addSpecies = journalPanel.Find("Add Species Button");
+        if (addSpecies != null)
+        {
+            Text label = addSpecies.GetComponentInChildren<Text>();
+            if (label != null) { label.rectTransform.sizeDelta = new Vector2(matchWidth, SmallButtonHeight); CenterButtonLabel(label); }
+        }
+        float closeButtonSize = UtilityButtonHeight;
+        Place("Close Journal Button", new Vector2(width - closeButtonSize - 18f, -20f),
+            new Vector2(closeButtonSize, closeButtonSize));
         Place("Objective", Vector2.zero, new Vector2(width - 300f, 42f));
         Transform objective = journalPanel.Find("Objective");
         if (objective != null)
@@ -1229,84 +1334,63 @@ public sealed class FieldGuidePresentation : MonoBehaviour
             if (countText != null) countText.alignment = TextAnchor.MiddleRight;
         }
 
-        RectTransform search = journalPanel.Find("Search Background") as RectTransform;
-        if (search != null)
-        {
-            var input = search.GetComponent<InputField>(); if (input != null) input.characterLimit = 180;
-            foreach (Transform child in search)
-            {
-                var rect = child as RectTransform; if (rect == null) continue;
-                rect.anchoredPosition = new Vector2(12f, -4f); rect.sizeDelta = new Vector2(width - 60f, 28f);
-            }
-        }
         if (categoryRoot != null)
         {
-            float gap = 10f, buttonWidth = (width - 56f - gap * (Categories.Length - 1)) / Categories.Length;
-            categoryRoot.anchoredPosition = new Vector2(28f, -82f);
+            float gap = CategoryButtonGap, buttonWidth = CategoryButtonWidth(width) * .9f;
+            float groupWidth = Categories.Length * buttonWidth + (Categories.Length - 1) * gap;
+            float categoryStartX = rightStart + (rightWidth - groupWidth) * .5f;
+            categoryRoot.anchoredPosition = new Vector2(0f, -82f);
             for (int i = 0; i < categoryRoot.childCount; i++)
             {
                 var rect = categoryRoot.GetChild(i) as RectTransform;
-                rect.anchoredPosition = new Vector2(i * (buttonWidth + gap), 0f);
-                rect.sizeDelta = new Vector2(buttonWidth, 44f);
+                rect.anchoredPosition = new Vector2(categoryStartX + i * (buttonWidth + gap), 0f);
+                rect.sizeDelta = new Vector2(buttonWidth, CategoryButtonHeight);
                 var label = rect.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
             }
         }
-        if (keywordRoot != null && activeCategory == 3)
+        if (keywordRoot != null)
         {
             keywordRoot.anchoredPosition = new Vector2(0f, -140f);
         }
-        else if (keywordRoot != null && activeCategory != 1)
+        if (choiceSummaryText != null)
         {
-            keywordRoot.anchoredPosition = new Vector2(0f, -140f);
-            int columns = 8; float gap = 5f, buttonWidth = (width - 36f - gap * 3f) / 8f;
-            float rowWidth = columns * buttonWidth + (columns - 1) * gap;
-            float startX = (width - rowWidth) * .5f;
-            for (int i = 0; i < keywordRoot.childCount; i++)
-            {
-                var rect = keywordRoot.GetChild(i) as RectTransform;
-                rect.anchoredPosition = new Vector2(startX + (i % columns) * (buttonWidth + gap), -(i / columns) * 29f);
-                rect.sizeDelta = new Vector2(buttonWidth, 25f);
-                var label = rect.GetComponentInChildren<Text>(); if (label != null) label.rectTransform.sizeDelta = rect.sizeDelta;
-            }
+            RectTransform summaryRect = choiceSummaryText.rectTransform;
+            summaryRect.anchorMin = summaryRect.anchorMax = new Vector2(0f, 1f);
+            summaryRect.pivot = new Vector2(0f, 1f);
+            summaryRect.anchoredPosition = new Vector2(resultsStartX, searchActionsY + 48f);
+            summaryRect.sizeDelta = new Vector2(resultsWidth, 38f);
+            choiceSummaryText.alignment = TextAnchor.MiddleLeft;
+            choiceSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            choiceSummaryText.verticalOverflow = VerticalWrapMode.Truncate;
         }
+        if (searchButton != null) CenterButtonLabel(searchButton.GetComponentInChildren<Text>());
+        if (resetButton != null) CenterButtonLabel(resetButton.GetComponentInChildren<Text>());
+        float leftInset = width * .055f;
+        float leftWidth = Mathf.Max(80f, rightStart - leftInset - 24f);
+        AnimalPhotoPickerUI.LayoutEmbedded(new Vector2(leftInset, -58f),
+            new Vector2(leftWidth, Mathf.Max(300f, PanelHeight() - 100f)), rightStart);
         if (guideHeader != null) { guideHeader.text = "관찰 기록 등록"; guideHeader.alignment = TextAnchor.MiddleCenter; }
-        if (recordsButton != null)
-        {
-            var r = recordsButton.GetComponent<RectTransform>(); r.anchorMin = r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(1f, 1f); r.anchoredPosition = new Vector2(-106f, -14f); r.sizeDelta = new Vector2(142f, 34f);
-        }
         if (recordsPanel != null)
         {
             float height = Mathf.Min(650f, canvasRect.rect.height - 96f);
             recordsPanel.anchorMin = recordsPanel.anchorMax = new Vector2(0f, 1f); recordsPanel.pivot = new Vector2(0f, 1f); recordsPanel.anchoredPosition = new Vector2(14f, -52f); recordsPanel.sizeDelta = new Vector2(width - 28f, height);
             if (recordsScroll != null) { var r = recordsScroll.GetComponent<RectTransform>(); r.anchorMin = new Vector2(0f, .39f); r.anchorMax = Vector2.one; r.offsetMin = new Vector2(14f, 10f); r.offsetMax = new Vector2(-14f, -48f); }
-            if (recordsCloseButton != null) { var r = recordsCloseButton.GetComponent<RectTransform>(); r.anchorMin = r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(1f, 1f); r.anchoredPosition = new Vector2(-10f, -10f); r.sizeDelta = new Vector2(64f, 30f); }
+            if (recordsCloseButton != null) { var r = recordsCloseButton.GetComponent<RectTransform>(); r.anchorMin = r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(1f, 1f); r.anchoredPosition = new Vector2(-10f, -10f); r.sizeDelta = new Vector2(Mathf.Min(SmallButtonWidth(width), 190f), SmallButtonHeight); }
         }
-        if (panelTabButton != null) { var r = panelTabButton.GetComponent<RectTransform>(); r.anchoredPosition = new Vector2(2f, 0f); }
         foreach (Button button in journalPanel.GetComponentsInChildren<Button>(true))
         {
             Image image = button != null ? button.GetComponent<Image>() : null;
             if (image != null) ApplyOctagonalButton(image);
+            Text label = button != null ? button.GetComponentInChildren<Text>() : null;
+            if (label != null) CenterButtonLabel(label);
         }
-        LayoutSearchResults(width);
+        LayoutSearchResults(rightWidth);
     }
 
     private void LayoutSearchResults(float width)
     {
-        Transform results = journalPanel.Find("Compact Search Results");
-        if (results == null) return;
-        float columnWidth = (width - 48f) / 3f;
-        int nameIndex = 0;
-        foreach (Transform child in results)
-        {
-            var rect = child as RectTransform;
-            if (child.name == "Species Candidate")
-            {
-                rect.anchoredPosition = new Vector2((nameIndex % 3) * columnWidth, -(nameIndex / 3) * 25f);
-                rect.sizeDelta = new Vector2(columnWidth, 23f);
-                nameIndex++;
-            }
-            else rect.sizeDelta = new Vector2(width - 44f, 118f);
-        }
+        ExplorerHud hud = GetComponent<ExplorerHud>();
+        if (hud != null) hud.LayoutCompactResults();
     }
 
     private void Place(string childName, Vector2 position, Vector2 size)
@@ -1318,6 +1402,21 @@ public sealed class FieldGuidePresentation : MonoBehaviour
         rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = position;
         rect.sizeDelta = size;
+    }
+
+    private static void CenterButtonLabel(Text label)
+    {
+        if (label == null) return;
+        RectTransform rect = label.rectTransform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.pivot = new Vector2(.5f, .5f);
+        rect.anchoredPosition = Vector2.zero;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
+        label.verticalOverflow = VerticalWrapMode.Truncate;
     }
 
     private static void ConfigureTopLeft(RectTransform rect, Vector2 position, Vector2 size)

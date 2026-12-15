@@ -54,7 +54,7 @@ public sealed class BinocularObservation : MonoBehaviour
     private void Update()
     {
         if (IsCapturePaused) return;
-        if (OpeningCutscene.IsPlaying || ObservationUI.IsOpen || FieldObservationUI.IsOpen ||
+        if (OpeningCutscene.IsPlaying || EndingSequenceState.IsActive || ObservationUI.IsOpen || FieldObservationUI.IsOpen ||
             FieldEvidenceBook.IsOpen || ExplorerHud.IsExpanded || FieldGuideExperienceUI.IsOpen)
         {
             if (IsActive) SetActive(false);

@@ -9,7 +9,7 @@ using UnityEngine.UI;
 /// <summary>Stores field photographs and sound observations and presents them in a paper field book.</summary>
 public sealed class FieldEvidenceBook : MonoBehaviour
 {
-    private enum Section { Footprints, Pictures, Sounds }
+    private enum Section { Pictures, Sounds }
 
     [Serializable]
     private sealed class Entry
@@ -73,6 +73,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     private readonly List<Button> sectionTabs = new List<Button>(3);
     private readonly List<RectTransform> sectionTabRects = new List<RectTransform>(3);
     private readonly List<Color> sectionTabColors = new List<Color>(3);
+    private readonly List<Section> sectionTabSections = new List<Section>(3);
 
     private sealed class PhotoSlot
     {
@@ -151,6 +152,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         ClearSessionData();
         sessionStorageCleared = true;
         AnimalIdentificationSession.Clear();
+        EndingSequenceState.Reset();
         FieldGuideExperienceUI.ResetSavedProgress();
         RevealManager.ResetProgressForNewRun();
     }
@@ -281,9 +283,9 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         entries.Add(new Entry
         {
             id = id, section = Section.Pictures.ToString(), imageFile = fileName,
-            title = capturedAnimals.Count > 0 ? "동물 촬영 사진" : "숲에서 촬영한 사진",
+            title = capturedAnimals.Count > 0 ? "동물 촬영 사진" : CenterRayLooksAtFootprints(view) ? "발자국 사진" : "숲에서 촬영한 사진",
             note = string.Empty,
-            recordedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), showsFootprints = false,
+            recordedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), showsFootprints = CenterRayLooksAtFootprints(view),
             capturedAnimalIds = capturedAnimals
         });
         Save();
@@ -299,13 +301,13 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         foreach (RaycastHit hit in hits)
         {
             WildlifeEvidence evidence = hit.collider != null ? hit.collider.GetComponentInParent<WildlifeEvidence>() : null;
-            if (evidence != null && evidence.EvidenceType == WildlifeEvidenceType.Tracks && evidence.SpeciesId == "raccoon_dog_01")
+            if (evidence != null && evidence.EvidenceType == WildlifeEvidenceType.Tracks)
                 return true;
         }
 
         foreach (WildlifeEvidence evidence in FindObjectsByType<WildlifeEvidence>(FindObjectsSortMode.None))
         {
-            if (evidence == null || evidence.EvidenceType != WildlifeEvidenceType.Tracks || evidence.SpeciesId != "raccoon_dog_01") continue;
+            if (evidence == null || evidence.EvidenceType != WildlifeEvidenceType.Tracks) continue;
             Vector3 screen = view.WorldToViewportPoint(evidence.transform.position);
             if (screen.z > 0f && Mathf.Abs(screen.x - 0.5f) < 0.045f && Mathf.Abs(screen.y - 0.5f) < 0.06f &&
                 Vector3.Distance(view.transform.position, evidence.transform.position) < 24f) return true;
@@ -471,10 +473,10 @@ public sealed class FieldEvidenceBook : MonoBehaviour
 
     private void CreateTabs()
     {
-        string[] labels = { "흔적 사진", "사진", "소리" };
-        Section[] sections = { Section.Footprints, Section.Pictures, Section.Sounds };
-        float[] tops = { 0.16f, 0.34f, 0.52f };
-        Color[] colors = { Hex("#ACAB8C"), Hex("#D0A765"), Hex("#8A9BA5") };
+        string[] labels = { "사진", "증거" };
+        Section[] sections = { Section.Pictures, Section.Sounds };
+        float[] tops = { 0.16f, 0.34f };
+        Color[] colors = { Hex("#D0A765"), Hex("#8A9BA5") };
         Font tabFont = GetEvidenceFont(18);
 
         for (int i = 0; i < labels.Length; i++)
@@ -485,6 +487,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
             sectionTabs.Add(tab);
             sectionTabRects.Add(tab.GetComponent<RectTransform>());
             sectionTabColors.Add(colors[i]);
+            sectionTabSections.Add(sections[i]);
         }
         UpdateTabStates();
     }
@@ -495,7 +498,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
     {
         for (int i = 0; i < sectionTabs.Count; i++)
         {
-            bool selectedTab = i == (int)section;
+            bool selectedTab = i < sectionTabSections.Count && sectionTabSections[i] == section;
             sectionTabs[i].image.color = selectedTab ? sectionTabColors[i] : sectionTabColors[i] * 0.92f;
             RectTransform rect = sectionTabRects[i];
             rect.offsetMin = new Vector2(selectedTab ? 12f : 0f, rect.offsetMin.y);
@@ -514,9 +517,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
         rowThumbnails.Clear();
         if (loadedPhoto != null) { Destroy(loadedPhoto); loadedPhoto = null; }
         if (backgroundImage != null) backgroundImage.sprite = galleryBackground;
-        List<Entry> visible = entries.FindAll(item => section == Section.Footprints
-            ? item.showsFootprints : section == Section.Pictures
-                ? item.section == Section.Pictures.ToString() : item.section == Section.Sounds.ToString());
+        List<Entry> visible = entries.FindAll(item => item.section == section.ToString());
         for (int i = 0; i < photoSlots.Count; i++)
         {
             PhotoSlot slot = photoSlots[i];
@@ -550,9 +551,7 @@ public sealed class FieldEvidenceBook : MonoBehaviour
 
     private void HandlePhotoSlotClick(int index)
     {
-        List<Entry> visible = entries.FindAll(item => section == Section.Footprints
-            ? item.showsFootprints : section == Section.Pictures
-                ? item.section == Section.Pictures.ToString() : item.section == Section.Sounds.ToString());
+        List<Entry> visible = entries.FindAll(item => item.section == section.ToString());
         if (index < 0 || index >= visible.Count) return;
 
         Entry item = visible[index];

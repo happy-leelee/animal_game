@@ -10,25 +10,42 @@ public sealed class RevealManager : MonoBehaviour
     public static event Action<int, int> OnProgressChanged;
     public static IReadOnlyCollection<string> RevealedIds => revealedIds;
     public static bool IsAlreadyRevealed(string id) => !string.IsNullOrWhiteSpace(id) && revealedIds.Contains(id);
-    public int TotalAnimalCount => sceneRevealIds.Count;
+    private static readonly HashSet<string> objectiveAnimalIds = new HashSet<string>
+    {
+        "raccoon_dog_01",
+        "weasel_01",
+        "nuthatch_01",
+        "woodpecker_01"
+    };
+
+    public static bool AreAllKnownAnimalsRevealed
+    {
+        get
+        {
+            foreach (string id in objectiveAnimalIds)
+                if (!revealedIds.Contains(id)) return false;
+            return true;
+        }
+    }
+    public int TotalAnimalCount => objectiveAnimalIds.Count;
     public int CompletedAnimalCount
     {
         get
         {
             int count = 0;
-            foreach (string id in sceneRevealIds) if (revealedIds.Contains(id)) count++;
+            foreach (string id in objectiveAnimalIds) if (revealedIds.Contains(id)) count++;
             return count;
         }
     }
     public bool ProgressRegistrationReady { get; private set; }
 
     [Min(0.1f)] [SerializeField] private float revealDuration = 1.8f;
+    [SerializeField] private bool environmentPixelationEnabled = true;
     [SerializeField] private AnimationCurve revealCurve = AnimationCurve.EaseInOut(0, 0, 1, 1);
     [SerializeField] private string debugRevealId = "oak_01";
 
     private static readonly HashSet<string> revealedIds = new HashSet<string>();
     private readonly List<Revealable> revealables = new List<Revealable>();
-    private readonly HashSet<string> sceneRevealIds = new HashSet<string>();
     private readonly Queue<string> pending = new Queue<string>();
     private readonly HashSet<string> queued = new HashSet<string>();
     private string activeId;
@@ -53,7 +70,7 @@ public sealed class RevealManager : MonoBehaviour
             return;
         }
         Instance = this;
-        Shader.SetGlobalFloat("_BackgroundPixelationProgress", 0f);
+        Shader.SetGlobalFloat("_EnvironmentPixelationScale", 0f);
         LoadSaved();
     }
 
@@ -70,8 +87,6 @@ public sealed class RevealManager : MonoBehaviour
 
         if (!revealables.Contains(item))
             revealables.Add(item);
-        if (!string.IsNullOrWhiteSpace(item.RevealId))
-            sceneRevealIds.Add(item.RevealId);
         if (revealedIds.Contains(item.RevealId))
             item.SetRevealedImmediate();
         UpdateBackgroundPixelationProgress();
@@ -133,7 +148,10 @@ public sealed class RevealManager : MonoBehaviour
         revealedIds.Add(id);
         PlayerPrefs.SetString("NatureReveal.RevealedIds", string.Join(";", revealedIds));
         PlayerPrefs.Save();
-        if (Instance != null && Instance.ProgressRegistrationReady) Instance.PublishProgress();
+        if (Instance != null && Instance.ProgressRegistrationReady)
+            Instance.PublishProgress();
+        else
+            PublishKnownProgress();
     }
 
     public static void ResetProgressForNewRun()
@@ -165,6 +183,7 @@ public sealed class RevealManager : MonoBehaviour
 
     private void Update()
     {
+        UpdateBackgroundPixelationProgress();
         if (string.IsNullOrEmpty(activeId))
             return;
 
@@ -224,25 +243,30 @@ public sealed class RevealManager : MonoBehaviour
 
     private void UpdateBackgroundPixelationProgress()
     {
-        if (sceneRevealIds.Count == 0)
+        // The opening sequence owns this global while it is playing. Reapply the
+        // discovery value after it ends so gameplay starts pixelated again.
+        if (OpeningCutscene.IsPlaying)
+            return;
+
+        if (!environmentPixelationEnabled)
         {
-            Shader.SetGlobalFloat("_BackgroundPixelationProgress", 0f);
+            Shader.SetGlobalFloat("_EnvironmentPixelationScale", 0f);
             return;
         }
 
-        int completedCount = 0;
-        foreach (string id in sceneRevealIds)
-            if (revealedIds.Contains(id))
-                completedCount++;
+        int completedCount = CompletedAnimalCount;
+        float remainingPixelation = 1f - completedCount / (float)objectiveAnimalIds.Count;
+        // Four successful identifications bring the scale to zero (a one-pixel
+        // sample in the shader), leaving the whole forest fully clear.
+        Shader.SetGlobalFloat("_EnvironmentPixelationScale", Mathf.Clamp01(remainingPixelation));
+    }
 
-        float activeContribution = !string.IsNullOrEmpty(activeId) &&
-                                   sceneRevealIds.Contains(activeId) &&
-                                   !revealedIds.Contains(activeId)
-            ? progress
-            : 0f;
-
-        float backgroundProgress = (completedCount + activeContribution) / sceneRevealIds.Count;
-        Shader.SetGlobalFloat("_BackgroundPixelationProgress", Mathf.Clamp01(backgroundProgress));
+    private static void PublishKnownProgress()
+    {
+        int completed = 0;
+        foreach (string id in objectiveAnimalIds)
+            if (revealedIds.Contains(id)) completed++;
+        OnProgressChanged?.Invoke(completed, objectiveAnimalIds.Count);
     }
 }
 

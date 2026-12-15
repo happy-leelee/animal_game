@@ -11,6 +11,7 @@ public sealed class FieldObservationUI : MonoBehaviour
     public static bool IsOpen { get; private set; }
 
     private GameObject overlay;
+    private GameObject openTab;
     private InputField noteInput;
     private Text targetTitle;
     private RectTransform keywordRoot;
@@ -40,6 +41,55 @@ public sealed class FieldObservationUI : MonoBehaviour
         instance.Show(speciesId, worldPosition);
     }
 
+    public static void ToggleCurrentObservation()
+    {
+        if (IsOpen)
+        {
+            if (instance != null) instance.Close();
+            return;
+        }
+
+        string id = RevealManager.Instance != null ? RevealManager.Instance.IdentificationTargetId : null;
+        Revealable subject = FindRevealable(id);
+        if (subject == null)
+        {
+            Camera camera = Camera.main;
+            if (camera != null)
+            {
+                RaycastHit[] hits = Physics.RaycastAll(
+                    camera.ViewportPointToRay(new Vector3(.5f, .5f, 0f)), 80f, ~0, QueryTriggerInteraction.Collide);
+                Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+                foreach (RaycastHit hit in hits)
+                {
+                    subject = hit.collider != null ? hit.collider.GetComponentInParent<Revealable>() : null;
+                    if (subject != null) break;
+                }
+            }
+        }
+
+        if (subject == null)
+        {
+            id = ExplorerHud.CurrentObservationTargetId;
+            subject = FindRevealable(id);
+        }
+
+        if (subject == null)
+        {
+            ExplorerHud.ReportEvidence("관찰할 동물을 화면 중앙에 두고 기록을 등록하세요.");
+            return;
+        }
+
+        OpenFor(subject.RevealId, subject.transform.position);
+    }
+
+    private static Revealable FindRevealable(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        foreach (Revealable item in FindObjectsByType<Revealable>(FindObjectsSortMode.None))
+            if (item != null && item.RevealId == id) return item;
+        return null;
+    }
+
     private void Awake()
     {
         instance = this;
@@ -48,6 +98,7 @@ public sealed class FieldObservationUI : MonoBehaviour
 
     private void Update()
     {
+        if (openTab != null) openTab.SetActive(!IsOpen);
         if (!IsOpen) return;
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame) Close();
@@ -84,6 +135,28 @@ public sealed class FieldObservationUI : MonoBehaviour
         MakeText("Field Note Escape Hint", card.transform, "Esc 닫기", 11, Hex("#A8B2BE"),
             new Vector2(.06f, .025f), new Vector2(.94f, .075f), TextAnchor.MiddleRight);
         overlay.SetActive(false);
+
+        Button tab = MakeButton("Observation Record Edge Tab", transform, "관찰 기록 등록 [Q]",
+            Vector2.zero, Vector2.one, ToggleCurrentObservation, Hex("#082338F2"), Hex("#D9F7FF"), 15);
+        openTab = tab.gameObject;
+        RectTransform tabRect = tab.GetComponent<RectTransform>();
+        tabRect.anchorMin = tabRect.anchorMax = new Vector2(1f, .5f);
+        tabRect.pivot = new Vector2(1f, .5f);
+        tabRect.sizeDelta = new Vector2(66f, 270f);
+        tabRect.anchoredPosition = Vector2.zero;
+        Text tabLabel = tab.GetComponentInChildren<Text>();
+        if (tabLabel != null)
+        {
+            RectTransform labelRect = tabLabel.rectTransform;
+            labelRect.anchorMin = labelRect.anchorMax = new Vector2(.5f, .5f);
+            labelRect.pivot = new Vector2(.5f, .5f);
+            labelRect.sizeDelta = new Vector2(260f, 54f);
+            labelRect.anchoredPosition = Vector2.zero;
+            labelRect.localRotation = Quaternion.Euler(0f, 0f, 90f);
+        }
+        Outline tabOutline = tab.gameObject.AddComponent<Outline>();
+        tabOutline.effectColor = Hex("#22D8FFFF");
+        tabOutline.effectDistance = new Vector2(1.5f, -1.5f);
     }
 
     private void BuildKeywordPicker(Transform parent)
@@ -182,6 +255,7 @@ public sealed class FieldObservationUI : MonoBehaviour
         noteInput.SetTextWithoutNotify(saved);
         overlay.transform.SetAsLastSibling();
         overlay.SetActive(true);
+        if (openTab != null) openTab.SetActive(false);
         IsOpen = true;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -225,6 +299,7 @@ public sealed class FieldObservationUI : MonoBehaviour
     {
         if (overlay != null) overlay.SetActive(false);
         IsOpen = false;
+        if (openTab != null) openTab.SetActive(true);
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }

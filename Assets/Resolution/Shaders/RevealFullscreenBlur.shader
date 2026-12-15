@@ -37,9 +37,8 @@ Shader "NatureReveal/Stencil Masked Pixelation"
                 float _BlurRadius;
             CBUFFER_END
 
-            // Progress only reduces pixelation in the rest of the scene.
-            // The object being identified keeps one stable pixel size until it is fully revealed.
-            float _BackgroundPixelationProgress;
+            // Discovery progress scales environment pixels only. Animal pixels use a separate pass.
+            float _EnvironmentPixelationScale;
             float _RevealSceneViewBypass;
             float _AnimalPixelationBlockSize;
 
@@ -57,7 +56,7 @@ Shader "NatureReveal/Stencil Masked Pixelation"
                 if (_StencilRef > 2.5)
                     blockSize = max(blockSize, _AnimalPixelationBlockSize);
                 if (_StencilRef < 0.5)
-                    blockSize = lerp(blockSize, 1.0, saturate(_BackgroundPixelationProgress));
+                    blockSize = max(1.0, blockSize * max(0.0, _EnvironmentPixelationScale));
 
                 float2 pixelPosition = uv * resolution;
                 float2 blockOrigin = floor(pixelPosition / blockSize) * blockSize;

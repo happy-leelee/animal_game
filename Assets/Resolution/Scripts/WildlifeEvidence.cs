@@ -102,7 +102,7 @@ public sealed class WildlifeEvidence : MonoBehaviour
 
     private static AudioClip CreateFieldCall(string id)
     {
-        bool bird = id == "nuthatch_01" || id == "robin_01";
+        bool bird = id == "nuthatch_01" || id == "woodpecker_01" || id == "robin_01";
         int sampleRate = 22050;
         float duration = bird ? 0.78f : 0.95f;
         int samples = Mathf.CeilToInt(sampleRate * duration);

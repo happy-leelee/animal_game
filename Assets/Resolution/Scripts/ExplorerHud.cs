@@ -11,7 +11,7 @@ public sealed class ExplorerHud : MonoBehaviour
 {
     [SerializeField] private UnityEngine.UI.Text objectiveText;
     [SerializeField] private UnityEngine.UI.Text discoveriesText;
-    [SerializeField] private string[] objectiveIds = { "oak_01", "pine_01", "maple_01", "robin_01", "butterfly_01", "koi_01", "raccoon_dog_01", "nuthatch_01", "badger_01", "weasel_01" };
+    [SerializeField] private string[] objectiveIds = { "oak_01", "pine_01", "maple_01", "woodpecker_01", "butterfly_01", "koi_01", "raccoon_dog_01", "nuthatch_01", "weasel_01" };
 
     private static readonly string[] ClassificationOptions = { "식물", "포유류", "조류", "양서류", "파충류", "어류" };
 
@@ -42,10 +42,10 @@ public sealed class ExplorerHud : MonoBehaviour
         },
         new JournalEntry
         {
-            id = "robin_01", name = "Eurasian Robin", scientificName = "Erithacus rubecula",
-            habitat = "WOODLAND", note = "A familiar songbird with a bright orange breast, often seen beside quiet trails.",
-            searchTerms = "robin bird woodland forest 붉은가슴울새 유럽울새 새 숲 조류 회색 주황 주황색 갈색 빠름 깃털 작음 주행성 관목 덤불",
-            atlasCell = 1, tileColor = new Color(0.91f, 0.71f, 0.56f)
+            id = "woodpecker_01", name = "청딱다구리", scientificName = "Picus canus",
+            habitat = "WOODLAND", note = "A green woodpecker that rests on tree trunks and taps bark while searching for insects.",
+            searchTerms = "woodpecker grey-headed woodpecker Picus canus 청딱다구리 딱따구리 새 숲 조류 초록색 빨간색 회색 중간 깃털 부리 나무줄기 큰 나무 쪼기",
+            atlasCell = 1, tileColor = new Color(0.48f, 0.69f, 0.48f)
         },
         new JournalEntry
         {
@@ -106,7 +106,7 @@ public sealed class ExplorerHud : MonoBehaviour
     static ExplorerHud()
     {
         SetTags("oak_01", new[] { "식물" }, new[] { "초록색", "갈색" }, new[] { "큼", "나무" }, new[] { "교목" });
-        SetTags("robin_01", new[] { "조류" }, new[] { "주황색", "회색", "갈색" }, new[] { "작음", "깃털", "빠름" }, new[] { "주행성", "관목", "덤불", "비행" });
+        SetTags("woodpecker_01", new[] { "조류" }, new[] { "초록색", "회색", "빨간색" }, new[] { "중간", "깃털", "부리" }, new[] { "주행성", "큰 나무", "나무줄기", "쪼기", "비행" });
         SetTags("butterfly_01", new[] { "곤충" }, new[] { "파란색" }, new[] { "작음", "날개" }, new[] { "비행", "주행성", "관목" });
         SetTags("koi_01", new[] { "어류" }, new[] { "주황색", "흰색" }, new[] { "중간", "느림" }, new[] { "수영" });
         SetTags("raccoon_dog_01", new[] { "포유류", "개과" }, new[] { "갈색", "검은색" }, new[] { "중간", "털", "발자국" }, new[] { "야행성", "덤불" });
@@ -158,6 +158,8 @@ public sealed class ExplorerHud : MonoBehaviour
     private RawImage selectedArtwork;
     private Text emptySearchText;
     private RectTransform compactResultsRoot;
+    private RectTransform compactResultsContent;
+    private ScrollRect compactResultsScroll;
     private Text identificationStatusText;
     private Text observationPromptText;
     private Button addSpeciesButton;
@@ -277,7 +279,22 @@ public sealed class ExplorerHud : MonoBehaviour
             return;
         }
 
-        if (ObservationUI.IsOpen || FieldObservationUI.IsOpen || OpeningCutscene.IsPlaying)
+        if (FieldObservationUI.IsOpen)
+        {
+            if (keyboard.qKey.wasPressedThisFrame)
+            {
+                FieldObservationUI.ToggleCurrentObservation();
+                FieldEvidenceBook.SetOpenFromHotkey(true);
+            }
+            else if (keyboard.pKey.wasPressedThisFrame)
+            {
+                FieldObservationUI.ToggleCurrentObservation();
+                SetJournalOpen(true);
+            }
+            return;
+        }
+
+        if (ObservationUI.IsOpen || OpeningCutscene.IsPlaying || EndingSequenceState.IsActive)
             return;
 
         if (keyboard.qKey.wasPressedThisFrame)
@@ -376,7 +393,40 @@ public sealed class ExplorerHud : MonoBehaviour
         compactResultsRoot = existingResults != null
             ? existingResults as RectTransform
             : MakePanel("Compact Search Results", panelRect,
-                new Vector2(18f, -110f), new Vector2(324f, 126f), new Color(1f, 1f, 1f, 0f));
+                new Vector2(18f, -110f), new Vector2(324f, 126f), ColorHex("#062F49E8"));
+        Image resultPanelImage = compactResultsRoot.GetComponent<Image>();
+        if (resultPanelImage != null)
+        {
+            resultPanelImage.color = ColorHex("#062F49E8");
+            resultPanelImage.raycastTarget = true;
+        }
+        if (compactResultsRoot.GetComponent<RectMask2D>() == null)
+            compactResultsRoot.gameObject.AddComponent<RectMask2D>();
+        compactResultsScroll = compactResultsRoot.GetComponent<ScrollRect>();
+        if (compactResultsScroll == null) compactResultsScroll = compactResultsRoot.gameObject.AddComponent<ScrollRect>();
+        compactResultsScroll.viewport = compactResultsRoot;
+        compactResultsScroll.horizontal = true;
+        compactResultsScroll.vertical = false;
+        compactResultsScroll.movementType = ScrollRect.MovementType.Clamped;
+        compactResultsScroll.inertia = true;
+        Transform existingContent = compactResultsRoot.Find("Species Candidates Content");
+        if (existingContent != null)
+            compactResultsContent = existingContent as RectTransform;
+        else
+        {
+            GameObject contentObject = new GameObject("Species Candidates Content", typeof(RectTransform));
+            compactResultsContent = contentObject.GetComponent<RectTransform>();
+            compactResultsContent.SetParent(compactResultsRoot, false);
+        }
+        compactResultsContent.anchorMin = compactResultsContent.anchorMax = new Vector2(0f, 1f);
+        compactResultsContent.pivot = new Vector2(0f, 1f);
+        compactResultsContent.anchoredPosition = Vector2.zero;
+        compactResultsScroll.content = compactResultsContent;
+        Outline resultsOutline = compactResultsRoot.GetComponent<Outline>();
+        if (resultsOutline == null) resultsOutline = compactResultsRoot.gameObject.AddComponent<Outline>();
+        resultsOutline.effectColor = ColorHex("#35BDEB85");
+        resultsOutline.effectDistance = new Vector2(1.5f, -1.5f);
+        resultsOutline.useGraphicAlpha = true;
         identificationStatusText = MakeText("Identification Status", panelRect,
             identificationStatus, 12, ColorHex("#725B3E"), new Vector2(18f, -242f),
             new Vector2(324f, 32f), TextAnchor.MiddleLeft);
@@ -592,6 +642,7 @@ public sealed class ExplorerHud : MonoBehaviour
     public void PerformSearch()
     {
         searchSubmitted = true;
+        if (compactResultsScroll != null) compactResultsScroll.horizontalNormalizedPosition = 0f;
         RefreshCompactResults();
     }
 
@@ -604,35 +655,128 @@ public sealed class ExplorerHud : MonoBehaviour
     private void RefreshCompactResults()
     {
         if (compactResultsRoot == null) return;
-        foreach (Transform child in compactResultsRoot) { child.gameObject.SetActive(false); Destroy(child.gameObject); }
-        if (!searchSubmitted) return;
+        // Remove from the end so changing the parent cannot skip alternating children.
+        // Forward iteration over Transform is unsafe here because the child count shrinks.
+        if (compactResultsContent != null)
+        {
+            for (int i = compactResultsContent.childCount - 1; i >= 0; i--)
+            {
+                Transform child = compactResultsContent.GetChild(i);
+                child.gameObject.SetActive(false);
+                child.SetParent(null, false);
+                Destroy(child.gameObject);
+            }
+        }
+        for (int i = compactResultsRoot.childCount - 1; i >= 0; i--)
+        {
+            Transform child = compactResultsRoot.GetChild(i);
+            if (child == compactResultsContent || child.name != "No Compact Results") continue;
+            child.gameObject.SetActive(false);
+            child.SetParent(null, false);
+            Destroy(child.gameObject);
+        }
+        if (!searchSubmitted)
+        {
+            selectedCandidateId = null;
+            ShowNoCompactResults();
+            LayoutCompactResults();
+            return;
+        }
         string query = searchField != null ? searchField.text : "";
         List<WildlifeClueEntry> matches = AnimalClueDatabase.Search(query);
         if (matches.Count == 0)
         {
             selectedCandidateId = null;
-            string message = string.IsNullOrWhiteSpace(query) ? "분류·색깔·크기·흔적 특징·서식 공간을 선택한 뒤 검색하세요." : "일치하는 항목 없음";
-            var empty = MakeText("No Compact Results", compactResultsRoot, message, 13, ColorHex("#9AA4B2"), new Vector2(4f, -2f), new Vector2(316f, 90f), TextAnchor.MiddleCenter);
-            empty.horizontalOverflow = HorizontalWrapMode.Wrap; return;
+            ShowNoCompactResults();
+            LayoutCompactResults();
+            return;
         }
         for (int i = 0; i < matches.Count; i++)
         {
             WildlifeClueEntry entry = matches[i];
-            int column = i % 3;
-            int row = i / 3;
-            Text label = MakeText("Species Candidate", compactResultsRoot, entry.speciesName, 12,
-                ColorHex(entry.unitySpeciesId == selectedCandidateId ? "#00D2B8" : "#E4E8EE"),
-                new Vector2(column * 106f, -row * 25f), new Vector2(102f, 23f), TextAnchor.MiddleCenter);
+            GameObject candidateObject = new GameObject("Species Candidate Button", typeof(RectTransform), typeof(Image), typeof(Button), typeof(Outline));
+            RectTransform candidateRect = candidateObject.GetComponent<RectTransform>();
+            candidateRect.SetParent(compactResultsContent, false);
+            candidateRect.anchorMin = candidateRect.anchorMax = new Vector2(0f, 1f);
+            candidateRect.pivot = new Vector2(0f, 1f);
+            Image candidateImage = candidateObject.GetComponent<Image>();
+            candidateImage.sprite = FieldGuidePresentation.OctagonalButtonSpriteForHeight(44f);
+            candidateImage.type = Image.Type.Sliced;
+            bool selected = entry.unitySpeciesId == selectedCandidateId;
+            candidateImage.color = selected ? ColorHex("#55BCE9") : ColorHex("#0D506C");
+            Button candidateButton = candidateObject.GetComponent<Button>();
+            candidateButton.targetGraphic = candidateImage;
+            ColorBlock candidateColors = candidateButton.colors;
+            candidateColors.normalColor = Color.white;
+            candidateColors.highlightedColor = ColorHex("#7CD8F6");
+            candidateColors.pressedColor = ColorHex("#A2ECFF");
+            candidateButton.colors = candidateColors;
+            Outline candidateOutline = candidateObject.GetComponent<Outline>();
+            candidateOutline.enabled = selected;
+            candidateOutline.effectColor = ColorHex("#74E6FF");
+            candidateOutline.effectDistance = new Vector2(2f, -2f);
+            candidateOutline.useGraphicAlpha = true;
+            Text label = MakeText("Species Candidate Label", candidateRect, entry.speciesName, 14,
+                ColorHex(selected ? "#071D28" : "#EAF8FF"), Vector2.zero, candidateRect.sizeDelta, TextAnchor.MiddleCenter);
             label.fontStyle = FontStyle.Bold;
+            label.rectTransform.anchorMin = Vector2.zero;
+            label.rectTransform.anchorMax = Vector2.one;
+            label.rectTransform.offsetMin = new Vector2(8f, 3f);
+            label.rectTransform.offsetMax = new Vector2(-8f, -3f);
+            label.raycastTarget = false;
             if (!string.IsNullOrWhiteSpace(entry.unitySpeciesId))
             {
-                label.raycastTarget = true;
-                Button button = label.gameObject.AddComponent<Button>();
-                button.targetGraphic = label;
                 string capturedId = entry.unitySpeciesId;
-                button.onClick.AddListener(() => SelectCandidate(capturedId));
+                candidateButton.onClick.AddListener(() => SelectCandidate(capturedId));
             }
         }
+        LayoutCompactResults();
+    }
+
+    private void ShowNoCompactResults()
+    {
+        Text empty = MakeText("No Compact Results", compactResultsRoot, "검색 결과 없음", 15,
+            ColorHex("#B9D9E8"), Vector2.zero, Vector2.zero, TextAnchor.MiddleCenter);
+        RectTransform rect = empty.rectTransform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.pivot = new Vector2(.5f, .5f);
+        rect.anchoredPosition = Vector2.zero;
+        rect.offsetMin = new Vector2(10f, 4f);
+        rect.offsetMax = new Vector2(-10f, -4f);
+        empty.raycastTarget = false;
+    }
+
+    public void LayoutCompactResults()
+    {
+        if (compactResultsRoot == null || compactResultsContent == null) return;
+        float viewportWidth = compactResultsRoot.rect.width;
+        float viewportHeight = compactResultsRoot.rect.height;
+        if (viewportWidth <= 1f || viewportHeight <= 1f) return;
+        const float horizontalPadding = 14f;
+        const float gap = 10f;
+        const float buttonHeight = 48f;
+        int itemCount = compactResultsContent.childCount;
+        if (itemCount == 0)
+        {
+            compactResultsContent.sizeDelta = new Vector2(viewportWidth, viewportHeight);
+            return;
+        }
+        int visibleSlots = Mathf.Max(1, Mathf.FloorToInt((viewportWidth - horizontalPadding * 2f + gap) / (130f + gap)));
+        float buttonWidth = Mathf.Clamp((viewportWidth - horizontalPadding * 2f - (visibleSlots - 1) * gap) / visibleSlots, 104f, 170f);
+        float rowWidth = itemCount * buttonWidth + (itemCount - 1) * gap;
+        bool overflow = rowWidth > viewportWidth - horizontalPadding * 2f;
+        float contentWidth = overflow ? rowWidth + horizontalPadding * 2f : viewportWidth;
+        float startX = overflow ? horizontalPadding : (viewportWidth - rowWidth) * .5f;
+        compactResultsContent.sizeDelta = new Vector2(contentWidth, viewportHeight);
+        for (int i = 0; i < itemCount; i++)
+        {
+            RectTransform item = compactResultsContent.GetChild(i) as RectTransform;
+            if (item == null) continue;
+            item.anchoredPosition = new Vector2(startX + i * (buttonWidth + gap), -(viewportHeight - buttonHeight) * .5f);
+            item.sizeDelta = new Vector2(buttonWidth, buttonHeight);
+        }
+        if (compactResultsScroll != null && !overflow) compactResultsScroll.horizontalNormalizedPosition = .5f;
     }
 
     private void SelectCandidate(string id)
@@ -683,7 +827,8 @@ public sealed class ExplorerHud : MonoBehaviour
             return;
         }
         string displayName = selectedCandidateId == "raccoon_dog_01" ? "너구리" : candidate != null ? candidate.name : selectedCandidateId;
-        AnimalPhotoPickerUI.Open(selectedCandidateId, displayName);
+        if (!AnimalPhotoPickerUI.SubmitSelectedPhoto(selectedCandidateId, displayName))
+            SetIdentificationStatus("왼쪽 사진 목록에서 사진을 먼저 선택하세요.");
     }
 
     private void BuildObservationPrompt()

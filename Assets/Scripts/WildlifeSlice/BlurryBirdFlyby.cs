@@ -13,7 +13,7 @@ namespace WildlifeSlice
 
         public void Play(Camera viewCamera, Action onSeen)
         {
-            if (playing || viewCamera == null)
+            if (global::EndingSequenceState.IsActive || global::OpeningCutscene.IsPlaying || playing || viewCamera == null)
                 return;
             StartCoroutine(FlybyRoutine(onSeen));
         }

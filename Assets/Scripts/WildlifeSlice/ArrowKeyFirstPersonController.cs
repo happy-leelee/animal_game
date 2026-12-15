@@ -8,7 +8,6 @@ namespace WildlifeSlice
     public sealed class ArrowKeyFirstPersonController : MonoBehaviour
     {
         [SerializeField] private float moveSpeed = 3.5f;
-        [SerializeField] private float turnSpeed = 90f;
         [SerializeField] private float mouseLookSensitivity = 0.12f;
         [SerializeField] private float minimumLookPitch = -75f;
         [SerializeField] private float maximumLookPitch = 75f;
@@ -121,6 +120,9 @@ namespace WildlifeSlice
 
         private void Update()
         {
+            if (global::OpeningCutscene.IsPlaying)
+                return;
+
             if (transform.position.y < recoveryHeight)
             {
                 characterController.enabled = false;
@@ -131,7 +133,7 @@ namespace WildlifeSlice
 
             if (controlsPaused || FieldEvidenceBook.IsOpen || ExplorerHud.IsExpanded ||
                 FieldGuideExperienceUI.IsOpen || FieldObservationUI.IsOpen || ObservationUI.IsOpen ||
-                BinocularObservation.IsActive || BinocularObservation.IsCapturePaused)
+                BinocularObservation.IsCapturePaused)
                 return;
 
             Keyboard keyboard = Keyboard.current;
@@ -144,24 +146,23 @@ namespace WildlifeSlice
                 viewTransform.localRotation = Quaternion.Euler(lookPitch, 0f, 0f);
             }
 
-            if (keyboard == null)
+            if (keyboard == null || BinocularObservation.IsActive)
                 return;
 
             float forward = 0f;
             if (keyboard.upArrowKey.isPressed) forward += 1f;
             if (keyboard.downArrowKey.isPressed) forward -= 1f;
 
-            float turn = 0f;
-            if (keyboard.rightArrowKey.isPressed) turn += 1f;
-            if (keyboard.leftArrowKey.isPressed) turn -= 1f;
-
-            transform.Rotate(0f, turn * turnSpeed * Time.deltaTime, 0f, Space.Self);
+            float sideways = 0f;
+            if (keyboard.rightArrowKey.isPressed) sideways += 1f;
+            if (keyboard.leftArrowKey.isPressed) sideways -= 1f;
 
             if (characterController.isGrounded && verticalVelocity < 0f)
                 verticalVelocity = -2f;
             verticalVelocity += gravity * Time.deltaTime;
 
-            Vector3 velocity = transform.forward * (forward * moveSpeed);
+            Vector3 velocity = (transform.forward * forward + transform.right * sideways) * moveSpeed;
+            velocity = Vector3.ClampMagnitude(velocity, moveSpeed);
             velocity.y = verticalVelocity;
             Vector3 movement = velocity * Time.deltaTime;
             movement = WildlifeSlice.ForestTreeCollisionGuard.ConstrainCharacterMotion(characterController, movement);

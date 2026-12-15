@@ -61,6 +61,12 @@ public sealed class Revealable : MonoBehaviour
         SetLayerRecursively(gameObject, LayerMask.NameToLayer("Revealed"));
     }
 
+    internal void SetTemporarilyUnpixelated()
+    {
+        int revealedLayer = LayerMask.NameToLayer("Revealed");
+        if (revealedLayer >= 0) SetLayerRecursively(gameObject, revealedLayer);
+    }
+
     internal void ResetReveal()
     {
         revealed = false;

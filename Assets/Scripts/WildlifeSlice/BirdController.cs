@@ -74,6 +74,10 @@ namespace WildlifeSlice
         private int headPoseIndex;
         private bool hasAnimatorFlightParameter;
         private string animatorFlightParameter;
+        private Bounds forestFlightBounds;
+        private bool hasForestFlightBounds;
+        private readonly Dictionary<Transform, float> treeFlightHeightCaps = new Dictionary<Transform, float>();
+        private float currentFlightHeightCap = float.PositiveInfinity;
 
         public BirdState State => currentState;
         public BirdLandingPoint CurrentLandingPoint => currentPoint;
@@ -98,6 +102,7 @@ namespace WildlifeSlice
             if (landingPoints == null || landingPoints.Count == 0)
                 landingPoints = BirdLandingPoint.FindOrCreate(treeTag, treeNameContains);
             landingPoints.RemoveAll(point => point == null);
+            BuildForestFlightBounds();
 
             if (!HasAtLeastTwoTrees())
                 Debug.LogWarning(name + " found fewer than two bird landing points. It will remain perched and idle.", this);
@@ -106,7 +111,8 @@ namespace WildlifeSlice
             if (currentPoint != null)
             {
                 currentPoint.TryReserve(this);
-                transform.position = currentPoint.transform.position + Vector3.up * landingHoverOffset;
+                currentFlightHeightCap = GetTreeFlightHeightCap(currentPoint);
+                transform.position = GetLandingPosition(currentPoint);
                 transform.rotation = GetPerchedRotation(currentPoint);
                 OnLanded(currentPoint);
             }
@@ -169,7 +175,15 @@ namespace WildlifeSlice
 
         protected virtual Vector3 GetLandingPosition(BirdLandingPoint point)
         {
-            return point.transform.position + Vector3.up * landingHoverOffset;
+            return ClampToTreeHeight(point, point.transform.position + Vector3.up * landingHoverOffset);
+        }
+
+        protected Vector3 ClampToTreeHeight(BirdLandingPoint point, Vector3 position)
+        {
+            float cap = GetTreeFlightHeightCap(point);
+            if (!float.IsInfinity(currentFlightHeightCap)) cap = Mathf.Min(cap, currentFlightHeightCap);
+            if (!float.IsInfinity(cap)) position.y = Mathf.Min(position.y, cap);
+            return position;
         }
 
         protected virtual Quaternion GetLandingRotation(BirdLandingPoint point)
@@ -192,6 +206,7 @@ namespace WildlifeSlice
                 return;
             }
 
+            currentFlightHeightCap = Mathf.Min(GetTreeFlightHeightCap(currentPoint), GetTreeFlightHeightCap(destination));
             targetPoint = destination;
             if (currentPoint != null)
                 currentPoint.Release(this);
@@ -379,6 +394,7 @@ namespace WildlifeSlice
             float t = Mathf.Clamp01(takeoffElapsed / 0.38f);
             float eased = t * t;
             transform.position += Vector3.up * (Time.deltaTime * Mathf.Lerp(0.5f, 2.2f, eased));
+            if (!float.IsInfinity(currentFlightHeightCap)) transform.position = ClampY(transform.position, currentFlightHeightCap);
             ApplyWingPose(Mathf.Sin(Time.time * flightWingFlapFrequency * Mathf.PI * 2f), WingMode.Takeoff);
             if (t < 1f)
                 return;
@@ -394,7 +410,7 @@ namespace WildlifeSlice
         private void StartCurvedFlight()
         {
             flightStart = transform.position;
-            flightEnd = targetPoint.transform.position + Vector3.up * landingHoverOffset;
+            flightEnd = GetLandingPosition(targetPoint);
             Vector3 delta = flightEnd - flightStart;
             float distance = delta.magnitude;
             float curveHeight = Mathf.Max(1f, distance * curveHeightPerMeter) + Random.Range(curveHeightVariation.x, curveHeightVariation.y);
@@ -406,6 +422,8 @@ namespace WildlifeSlice
             {
                 curveControlA = flightStart + Vector3.up * curveHeight * 0.8f + side * lateral;
                 curveControlB = flightEnd + Vector3.up * curveHeight + side * (lateral * 0.55f);
+                KeepControlPointInsideForest(ref curveControlA);
+                KeepControlPointInsideForest(ref curveControlB);
                 if (!FlightCurveIntersectsTree()) break;
                 curveHeight += 2f;
             }
@@ -413,6 +431,66 @@ namespace WildlifeSlice
             flightElapsed = 0f;
             previousFlightDirection = transform.forward;
             currentState = BirdState.Flying;
+        }
+
+        private void BuildForestFlightBounds()
+        {
+            hasForestFlightBounds = false;
+            treeFlightHeightCaps.Clear();
+            foreach (BirdLandingPoint point in landingPoints)
+            {
+                if (point == null) continue;
+                Vector3 position = point.transform.position;
+                if (!hasForestFlightBounds)
+                {
+                    forestFlightBounds = new Bounds(position, Vector3.zero);
+                    hasForestFlightBounds = true;
+                }
+                else
+                    forestFlightBounds.Encapsulate(position);
+
+                Transform tree = point.TreeRoot;
+                if (tree != null && !treeFlightHeightCaps.ContainsKey(tree))
+                {
+                    Renderer[] renderers = tree.GetComponentsInChildren<Renderer>(true);
+                    if (renderers.Length > 0)
+                    {
+                        Bounds treeBounds = renderers[0].bounds;
+                        for (int i = 1; i < renderers.Length; i++) treeBounds.Encapsulate(renderers[i].bounds);
+                        treeFlightHeightCaps[tree] = treeBounds.min.y + treeBounds.size.y * .7f;
+                    }
+                }
+            }
+        }
+
+        private float GetTreeFlightHeightCap(BirdLandingPoint point)
+        {
+            if (point != null && point.TreeRoot != null && treeFlightHeightCaps.TryGetValue(point.TreeRoot, out float cap))
+                return cap;
+            return float.PositiveInfinity;
+        }
+
+        private void KeepControlPointInsideForest(ref Vector3 point)
+        {
+            if (!hasForestFlightBounds) return;
+            const float edgeMargin = .35f;
+            point.x = ClampWithin(point.x, forestFlightBounds.min.x, forestFlightBounds.max.x, edgeMargin);
+            point.z = ClampWithin(point.z, forestFlightBounds.min.z, forestFlightBounds.max.z, edgeMargin);
+            if (!float.IsInfinity(currentFlightHeightCap)) point.y = Mathf.Min(point.y, currentFlightHeightCap);
+        }
+
+        private static Vector3 ClampY(Vector3 position, float maximumY)
+        {
+            position.y = Mathf.Min(position.y, maximumY);
+            return position;
+        }
+
+        private static float ClampWithin(float value, float minimum, float maximum, float margin)
+        {
+            float low = minimum + margin;
+            float high = maximum - margin;
+            if (low > high) return (minimum + maximum) * .5f;
+            return Mathf.Clamp(value, low, high);
         }
 
         private bool FlightCurveIntersectsTree()
@@ -437,6 +515,7 @@ namespace WildlifeSlice
             float linearT = Mathf.Clamp01(flightElapsed / flightDuration);
             float t = linearT * linearT * (3f - 2f * linearT);
             transform.position = CubicBezier(flightStart, curveControlA, curveControlB, flightEnd, t);
+            if (!float.IsInfinity(currentFlightHeightCap)) transform.position = ClampY(transform.position, currentFlightHeightCap);
             Vector3 tangent = CubicBezierTangent(flightStart, curveControlA, curveControlB, flightEnd, t).normalized;
             if (tangent.sqrMagnitude > 0.001f)
             {

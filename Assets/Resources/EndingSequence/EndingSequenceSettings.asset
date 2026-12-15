@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0708ff9468c448f8944f578df67ab60e, type: 3}
+  m_Name: EndingSequenceSettings
+  m_EditorClassIdentifier: Assembly-CSharp::EndingSequenceSettings
+  invitation: "\uB0B4\uAC00 \uCC3E\uC544\uB0B8 \uC138\uC0C1, \uB9C8\uC9C0\uB9C9\uC73C\uB85C \uC0AC\uC9C4\uC744 \uCC0D\uC73C\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?"
+  yesText: "\uB124"
+  noText: "\uC544\uB2C8\uC694"
+  photoCaption: "\uB0B4\uAC00 \uCC3E\uC544\uB0B8 \uC138\uC0C1"
+  saveText: "\uC800\uC7A5"
+  savedPathPrefix: "\uC800\uC7A5 \uC704\uCE58: "
+  saveFailedText: "\uC0AC\uC9C4\uC744 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694."
+  endingTitle: The End
+  exportFolderName: FinalPhotos
+  displayFont: {fileID: 12800000, guid: 9fa6d4d04a6a444394c027f1af59e865, type: 3}
+  progressFillDuration: 2.5
+  fadeDuration: 0.8
+  arrivalLookDuration: 2
+  lookDownDuration: 1
+  cameraWalkDuration: 2
+  animalApproachDuration: 2.2
+  animalZoomHoldDuration: 1.1
+  groupHoldDuration: 1.5
+  noChoiceWait: 3
+  noChoiceBlackWait: 2
+  photoDisplayDelay: 1
+  afterSaveWait: 3
+  walkOffset: {x: 0, y: 0, z: 2}
+  lookAroundYawDegrees: 12
+  lookDownPitchDegrees: 32
+  animalZoomDistance: 2.5
+  animalIds:
+  - raccoon_dog_01
+  - weasel_01
+  - nuthatch_01
+  - woodpecker_01
+  animalApproachDistance: 7
+  animalGatherDistance: 3.5
+  animalLineupDistance: 6.5
+  playerApproachDistance: 1.6
+  animalSpacing: 1.1
+  lineupClearWidth: 12
+  lineupClearDepth: 12
+  lineupTreeClearance: 2
+  groupCameraDistance: 5.2
+  groundOffset: 0.08
+  panelSize: {x: 1460, y: 570}
+  choiceButtonSize: {x: 270, y: 92}
+  buttonColor: {r: 0.03137255, g: 0.40784314, b: 0.5647059, a: 0.9607843}
+  buttonHighlight: {r: 0.1254902, g: 0.79607844, b: 0.9372549, a: 1}
+  textColor: {r: 1, g: 1, b: 1, a: 1}

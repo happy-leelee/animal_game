@@ -59,7 +59,7 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
     private static readonly Color Gold = Hex("#FFB800");
     private static readonly string SavePrefix = "NatureReveal.FieldGuide.";
     private const string ObservationProgressVersionKey = "NatureReveal.FieldGuide.ObservationProgressVersion";
-    private static readonly string[] ProfileIdsForSave = { "raccoon_dog_01", "nuthatch_01", "robin_01", "badger_01", "weasel_01" };
+    private static readonly string[] ProfileIdsForSave = { "raccoon_dog_01", "nuthatch_01", "woodpecker_01", "badger_01", "weasel_01" };
     private static FieldGuideExperienceUI instance;
 
     private readonly Profile[] profiles = CreateProfiles();
@@ -211,7 +211,7 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
         body = Panel("Journal Pages", book, new Vector2(.035f, .075f), new Vector2(.965f, .82f), Paper).rectTransform;
         toast = MakeText("Journal Toast", book, "", 14, Moss,
             new Vector2(.035f, .012f), new Vector2(.965f, .068f), TextAnchor.MiddleCenter, FontStyle.Bold);
-        MakeText("Journal Controls", book, "P  도감 닫기     ·     Q  Evidence 열기", 12, MutedInk,
+        MakeText("Journal Controls", book, "P  도감 닫기", 12, MutedInk,
             new Vector2(.60f, .012f), new Vector2(.965f, .048f), TextAnchor.MiddleRight);
         overlayObject.SetActive(false);
     }
@@ -701,9 +701,9 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) texture.SetPixel(x, y, transparent);
         float s = size / 256f;
         Color revealedBase = profile.id == "weasel_01" ? Hex("#927451") : profile.id == "nuthatch_01" ? Hex("#607C8E") :
-            profile.id == "robin_01" ? Hex("#756248") :
+            profile.id == "woodpecker_01" ? Hex("#536E4D") :
             profile.id == "badger_01" ? Hex("#77736A") : Hex("#897A61");
-        Color revealedDetail = profile.id == "weasel_01" ? Hex("#D5C7AC") : profile.id == "robin_01" ? Hex("#CE7446") :
+        Color revealedDetail = profile.id == "weasel_01" ? Hex("#D5C7AC") : profile.id == "woodpecker_01" ? Hex("#D34239") :
             profile.id == "badger_01" ? Hex("#E7E1D4") :
             profile.id == "nuthatch_01" ? Hex("#D29367") : Hex("#C8B79B");
         Color baseColor = Color.Lerp(Hex("#65685C"), revealedBase, clarity);
@@ -735,11 +735,12 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
             FillEllipse(texture, 177, 154, 5, 5, clear ? Ink : baseColor, s);
             DrawLine(texture, 83, 74, 47, 47, 5, baseColor, s);
         }
-        else if (profile.id == "robin_01")
+        else if (profile.id == "woodpecker_01")
         {
             FillEllipse(texture, 116, 107, 76, 49, baseColor, s);
-            FillEllipse(texture, 164, 148, 45, 42, clear ? Hex("#BE6A3D") : baseColor, s);
-            FillEllipse(texture, 102, 138, 53, 22, clear ? Hex("#BE6A3D") : detail, s);
+            FillEllipse(texture, 164, 148, 45, 42, clear ? Hex("#6E8650") : baseColor, s);
+            FillEllipse(texture, 102, 138, 53, 22, clear ? Hex("#D8D0A6") : detail, s);
+            FillEllipse(texture, 162, 180, 17, 14, detail, s);
             DrawLine(texture, 187, 150, 231, 145, 6, clear ? Hex("#292A28") : baseColor, s);
             FillEllipse(texture, 179, 158, 5, 5, clear ? Ink : baseColor, s);
             DrawLine(texture, 78, 76, 45, 50, 5, baseColor, s);
@@ -968,17 +969,16 @@ public sealed class FieldGuideExperienceUI : MonoBehaviour
                 C("먹이 흔적", "먹이를 찾은 흔적은 무엇인가요?", "나무껍질 표면의 작은 흔적을 살펴보세요", "나무를 쪼아 생긴 자국", "나무를 쪼아 생긴 자국", "깊은 발자국", "물결 흔적"),
                 C("발자국", "나무 아래 땅에는 어떤 발자국이 남았나요?", "흙이나 낙엽 위의 작은 발가락 자국을 찾아보세요", "작고 가는 발자국", "작고 가는 발자국", "넓고 둥근 발자국", "물갈퀴 자국")
             }),
-            new Profile("robin_01", "울새", "조류  ·  숲 가장자리에서 관찰", new[]
+            new Profile("woodpecker_01", "청딱다구리", "조류  ·  큰 나무 줄기에서 관찰", new[]
             {
                 C("분류", "이 생물은 어떤 무리에 속하나요?", "부리와 깃털을 관찰하세요", "조류", "조류", "포유류", "곤충"),
-                C("깃털 색", "가슴과 등에서 어떤 색이 보이나요?", "밝은 가슴과 등 깃털을 비교하세요", "주황색·회색·갈색", "주황색·회색·갈색", "파란색·검은색", "초록색·노란색"),
-                C("크기", "몸집은 어느 정도인가요?", "주변 잎과 크기를 견줘 보세요", "작음", "작음", "중간", "큼"),
-                C("활동 시간", "언제 움직임을 볼 수 있나요?", "낮 동안의 먹이활동을 살펴보세요", "주행성", "주행성", "야행성", "밤에만 활동"),
-                C("사는 곳", "어떤 곳에서 자주 보이나요?", "숲 가장자리와 낮은 가지를 살펴보세요", "관목과 덤불", "관목과 덤불", "물속", "땅속 굴"),
-                C("이동", "땅과 낮은 가지 사이를 어떻게 옮기나요?", "짧은 이동 중 몸의 움직임을 보세요", "빠르게 폴짝임", "빠르게 폴짝임", "천천히 기어감", "물속으로 잠수"),
-                C("울음소리", "주변에서 어떤 소리를 내나요?", "잠시 멈춰 반복되는 소리를 들어보세요", "맑고 짧은 노랫소리", "맑고 짧은 노랫소리", "낮은 으르렁 소리", "날개 소리만 남"),
-                C("꼬리", "앉아 있을 때 꼬리는 어떻게 움직이나요?", "쉬는 순간 꼬리의 움직임을 관찰하세요", "위아래로 떪", "위아래로 떪", "늘어뜨리고 움직이지 않음", "좌우로 크게 흔듦"),
-                C("발자국", "낮은 가지 아래 땅에는 어떤 흔적이 있나요?", "작은 세 발가락 자국을 찾아보세요", "작고 가벼운 발자국", "작고 가벼운 발자국", "깊고 넓은 발자국", "물갈퀴 자국")
+                C("깃털 색", "등과 머리에서 어떤 색이 보이나요?", "초록빛 깃털과 머리의 붉은색을 살펴보세요", "초록색·회색·빨간색", "초록색·회색·빨간색", "주황색·파란색", "노란색·갈색"),
+                C("크기", "몸집은 어느 정도인가요?", "나무줄기 너비와 몸 크기를 비교하세요", "중간", "작음", "중간", "큼"),
+                C("부리", "나무를 두드리는 부리는 어떤 모양인가요?", "단단한 나무껍질을 쪼는 부리를 살펴보세요", "곧고 단단함", "곧고 단단함", "넓고 납작함", "짧고 둥긂"),
+                C("사는 곳", "주로 어디에서 먹이를 찾나요?", "큰 나무의 줄기와 오래된 껍질을 살펴보세요", "큰 나무 줄기", "큰 나무 줄기", "땅속 굴", "물가"),
+                C("먹이 찾기", "나무껍질에서 무엇을 하나요?", "나무를 두드리며 먹이를 찾는지 관찰하세요", "나무를 쪼아댐", "나무를 쪼아댐", "땅을 파냄", "물속을 헤엄침"),
+                C("울음소리", "주변에서 어떤 소리가 들리나요?", "나무를 두드리는 소리와 울음소리를 들어보세요", "짧고 또렷한 소리", "짧고 또렷한 소리", "낮고 긴 울음", "소리 없이 날갯짓"),
+                C("발자국", "나무줄기를 잡는 발은 어떤가요?", "앞뒤로 갈라진 발가락을 살펴보세요", "나무를 잡는 발가락", "나무를 잡는 발가락", "물갈퀴 발", "긴 발톱으로 땅 파기")
             }),
             new Profile("badger_01", "오소리", "포유류  ·  땅속 굴 주변에서 관찰", new[]
             {

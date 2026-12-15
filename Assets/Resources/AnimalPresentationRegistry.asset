@@ -38,3 +38,8 @@ MonoBehaviour:
     modelPrefab: {fileID: 676791930267020758, guid: 76cd5fcfac4a941bd92efc27ab8476c2, type: 3}
     idleController: {fileID: 0}
     displayMaterial: {fileID: 0}
+  - speciesId: woodpecker_01
+    koreanName: "\uCCAD\uB531\uB2E4\uAD6C\uB9AC"
+    modelPrefab: {fileID: 29220384434075554, guid: 63bed34bc4ab349ca93fea60d18cc052, type: 3}
+    idleController: {fileID: 9100000, guid: 9a35a4b535d8c43819be7b31f51e8bc0, type: 2}
+    displayMaterial: {fileID: 0}

@@ -79,7 +79,7 @@ namespace WildlifeSlice
             if (point.Type != BirdLandingPoint.LandingType.Trunk)
                 return base.GetLandingPosition(point);
             GetLandingSurface(point, out Vector3 normal, out Vector3 surface);
-            return surface + normal * trunkSurfaceOffset;
+            return ClampToTreeHeight(point, surface + normal * trunkSurfaceOffset);
         }
 
         protected override Quaternion GetLandingRotation(BirdLandingPoint point)

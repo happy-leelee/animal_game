@@ -17,6 +17,9 @@ namespace WildlifeSlice
 
         private void Update()
         {
+            if (global::EndingSequenceState.IsActive || global::OpeningCutscene.IsPlaying)
+                return;
+
             if (Mouse.current == null || !Mouse.current.leftButton.wasPressedThisFrame)
                 return;
 

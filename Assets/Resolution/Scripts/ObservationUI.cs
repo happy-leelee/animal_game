@@ -111,7 +111,7 @@ public sealed class ObservationUI : MonoBehaviour
     private static string HideSpeciesName(string value)
     {
         if(string.IsNullOrWhiteSpace(value))return value;
-        return value.Replace("너구리", "미확인 생물").Replace("동고비", "작은 새").Replace("울새", "작은 새").Replace("오소리", "포유류 표본");
+        return value.Replace("너구리", "미확인 생물").Replace("동고비", "작은 새").Replace("청딱다구리", "큰 새").Replace("울새", "작은 새").Replace("오소리", "포유류 표본");
     }
     private static RectTransform Panel(string n,Transform p,Vector2 a,Vector2 b,Color c){var g=new GameObject(n,typeof(RectTransform),typeof(Image));var r=g.GetComponent<RectTransform>();r.SetParent(p,false);r.anchorMin=a;r.anchorMax=b;r.offsetMin=Vector2.zero;r.offsetMax=Vector2.zero;g.GetComponent<Image>().color=c;return r;}
     private static RawImage MakeRaw(string n,Transform p,Vector2 a,Vector2 b){var g=new GameObject(n,typeof(RectTransform),typeof(RawImage));var r=g.GetComponent<RectTransform>();r.SetParent(p,false);r.anchorMin=a;r.anchorMax=b;r.offsetMin=Vector2.zero;r.offsetMax=Vector2.zero;var i=g.GetComponent<RawImage>();i.color=Color.white;return i;}
@@ -120,7 +120,7 @@ public sealed class ObservationUI : MonoBehaviour
     private static Texture2D MakePaw(string id)
     {
         var t=new Texture2D(256,256,TextureFormat.RGBA32,false);var clear=new Color(0,0,0,0);for(int y=0;y<256;y++)for(int x=0;x<256;x++)t.SetPixel(x,y,clear);
-        Color c=new Color(.35f,.31f,.27f);Color claw=new Color(.58f,.51f,.39f);bool bird=id=="robin_01"||id=="nuthatch_01";bool badger=id=="badger_01";
+        Color c=new Color(.35f,.31f,.27f);Color claw=new Color(.58f,.51f,.39f);bool bird=id=="robin_01"||id=="nuthatch_01"||id=="woodpecker_01";bool badger=id=="badger_01";
         Ellipse(t,128,bird?95:105,bird?42:badger?68:58,bird?38:52,c);
         int[] offsets=badger?new[]{-58,-29,0,29,58}:bird?new[]{-46,0,46}:new[]{-42,-14,14,42};
         int toeY=badger?177:182;foreach(int offset in offsets){Ellipse(t,128+offset,toeY,badger?15:17,bird?24:26,c);for(int x=0;x<3;x++)t.SetPixel(128+offset+x-1,toeY+(bird?27:29),claw);}

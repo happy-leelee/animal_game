@@ -23,6 +23,16 @@ public sealed class DiscoveryProgressBar : MonoBehaviour
     private bool initialProgressHandled;
     private static bool hasShownProgressThisSession;
     private static float progressAcrossScenes;
+    private bool endingPresentation;
+    private bool savedCanvasEnabled;
+    private Vector2 savedAnchorMin;
+    private Vector2 savedAnchorMax;
+    private Vector2 savedPivot;
+    private Vector2 savedPosition;
+    private Vector2 savedSize;
+    private float savedActualProgress;
+    private CanvasGroup endingCanvasGroup;
+    private float savedCanvasAlpha = 1f;
 
     public static void ResetForNewRun()
     {
@@ -68,9 +78,85 @@ public sealed class DiscoveryProgressBar : MonoBehaviour
     private void RefreshVisibility()
     {
         if (canvas == null) return;
-        bool isForest = SceneManager.GetActiveScene().name == "Forest";
+        if (endingPresentation)
+        {
+            canvas.enabled = true;
+            return;
+        }
+        bool isForest = SceneManager.GetActiveScene().name == "Forest" && !EndingSequenceState.IsActive;
         canvas.enabled = isForest && !ExplorerHud.IsExpanded &&
                          !FieldGuideExperienceUI.IsOpen && !FieldEvidenceBook.IsOpen;
+    }
+
+    public IEnumerator PlayEndingCompletion(float duration, Vector2 centeredSize)
+    {
+        if (canvas == null || fillRect == null) yield break;
+        RectTransform barRoot = canvas.transform.Find("Progress Bar Layers") as RectTransform;
+        if (barRoot == null) yield break;
+
+        endingPresentation = true;
+        endingCanvasGroup = canvas.GetComponent<CanvasGroup>();
+        if (endingCanvasGroup == null) endingCanvasGroup = canvas.gameObject.AddComponent<CanvasGroup>();
+        savedCanvasAlpha = endingCanvasGroup.alpha;
+        endingCanvasGroup.alpha = 1f;
+        if (animationRoutine != null) StopCoroutine(animationRoutine);
+        animationRoutine = null;
+        savedCanvasEnabled = canvas.enabled;
+        savedActualProgress = displayedProgress;
+        savedAnchorMin = barRoot.anchorMin;
+        savedAnchorMax = barRoot.anchorMax;
+        savedPivot = barRoot.pivot;
+        savedPosition = barRoot.anchoredPosition;
+        savedSize = barRoot.sizeDelta;
+        canvas.enabled = true;
+        canvas.sortingOrder = 2000;
+        barRoot.anchorMin = barRoot.anchorMax = new Vector2(.5f, .5f);
+        barRoot.pivot = new Vector2(.5f, .5f);
+        barRoot.anchoredPosition = Vector2.zero;
+        barRoot.sizeDelta = centeredSize;
+        float from = displayedProgress;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            SetDisplayed(Mathf.Lerp(from, 1f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / Mathf.Max(.001f, duration)))));
+            yield return null;
+        }
+        SetDisplayed(1f);
+    }
+
+    public IEnumerator FadeEndingCompletion(float duration)
+    {
+        if (endingCanvasGroup == null) yield break;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            endingCanvasGroup.alpha = Mathf.Lerp(1f, 0f, Mathf.Clamp01(elapsed / Mathf.Max(.001f, duration)));
+            yield return null;
+        }
+        endingCanvasGroup.alpha = 0f;
+    }
+
+    public void RestoreAfterEndingCompletion()
+    {
+        if (canvas == null) return;
+        RectTransform barRoot = canvas.transform.Find("Progress Bar Layers") as RectTransform;
+        if (barRoot != null)
+        {
+            barRoot.anchorMin = savedAnchorMin;
+            barRoot.anchorMax = savedAnchorMax;
+            barRoot.pivot = savedPivot;
+            barRoot.anchoredPosition = savedPosition;
+            barRoot.sizeDelta = savedSize;
+        }
+        progressAcrossScenes = savedActualProgress;
+        SetDisplayed(savedActualProgress);
+        if (endingCanvasGroup != null) endingCanvasGroup.alpha = savedCanvasAlpha;
+        canvas.sortingOrder = 950;
+        endingPresentation = false;
+        canvas.enabled = savedCanvasEnabled;
+        RefreshVisibility();
     }
 
     private IEnumerator Start()
@@ -235,7 +321,7 @@ public sealed class DiscoveryProgressBar : MonoBehaviour
         else
             SetDisplayed(target);
 
-        if (target >= 1f && total > 0)
+        if (!EndingSequenceState.IsActive && target >= 1f && total > 0 && SceneManager.GetActiveScene().name == "Forest")
         {
             if (!endingStarted && endingRoutine == null)
                 endingRoutine = StartCoroutine(LoadEndingAfterFill());

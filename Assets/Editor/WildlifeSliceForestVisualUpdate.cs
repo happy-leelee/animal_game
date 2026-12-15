@@ -73,7 +73,7 @@ internal static class WildlifeSliceForestVisualUpdate
 
         try
         {
-            DisableEnvironmentPixelation();
+            EnableEnvironmentPixelation();
             ConfigureForest(scene);
             EditorSceneManager.MarkSceneDirty(scene);
             if (!EditorSceneManager.SaveScene(scene))
@@ -101,20 +101,20 @@ internal static class WildlifeSliceForestVisualUpdate
         QueueInstall();
     }
 
-    private static void DisableEnvironmentPixelation()
+    private static void EnableEnvironmentPixelation()
     {
-        DisableFeature("Assets/Settings/PC_Renderer.asset", "Pixelate Hidden");
-        DisableFeature("Assets/Settings/Mobile_Renderer.asset", "Pixelate Hidden");
+        EnableFeature("Assets/Settings/PC_Renderer.asset", "Pixelate Hidden");
+        EnableFeature("Assets/Settings/Mobile_Renderer.asset", "Pixelate Hidden");
     }
 
-    private static void DisableFeature(string path, string featureName)
+    private static void EnableFeature(string path, string featureName)
     {
         ScriptableRendererData renderer = AssetDatabase.LoadAssetAtPath<ScriptableRendererData>(path);
         if (renderer == null) return;
         foreach (ScriptableRendererFeature feature in renderer.rendererFeatures)
         {
             if (feature == null || feature.name != featureName) continue;
-            feature.SetActive(false);
+            feature.SetActive(true);
             EditorUtility.SetDirty(feature);
             renderer.SetDirty();
             EditorUtility.SetDirty(renderer);
@@ -495,8 +495,8 @@ internal static class WildlifeSliceForestVisualUpdate
         {
             for (int step = 0; step < 5; step++)
             {
-                float side = step % 2 == 0 ? -0.19f : 0.19f;
-                float z = -0.48f + step * 0.235f;
+                float side = step % 2 == 0 ? -0.28f : 0.28f;
+                float z = -0.64f + step * 0.32f;
                 CreatePawMark(tracks.transform, print, new Vector3(side, -0.181f, z), step);
             }
         }
@@ -505,9 +505,14 @@ internal static class WildlifeSliceForestVisualUpdate
             foreach (Transform child in tracks.transform)
             {
                 if (!child.name.StartsWith("Raccoon paw print ", StringComparison.Ordinal)) continue;
+                int step = 0;
+                int.TryParse(child.name.Substring("Raccoon paw print ".Length), out step);
                 Vector3 position = child.localPosition;
+                position.x = step % 2 == 1 ? -0.28f : 0.28f;
                 position.y = -0.181f;
+                position.z = -0.64f + (step - 1) * 0.32f;
                 child.localPosition = position;
+                child.localScale = new Vector3(2.25f, 1f, 1.875f);
             }
         }
 
@@ -621,6 +626,7 @@ internal static class WildlifeSliceForestVisualUpdate
         GameObject group = new GameObject("Raccoon paw print " + (index + 1));
         group.transform.SetParent(parent, false);
         group.transform.localPosition = center;
+        group.transform.localScale = new Vector3(2.25f, 1f, 1.875f);
         for (int toe = 0; toe < 4; toe++)
         {
             float x = (toe - 1.5f) * 0.045f;

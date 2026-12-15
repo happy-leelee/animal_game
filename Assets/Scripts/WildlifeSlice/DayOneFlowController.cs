@@ -104,6 +104,9 @@ namespace WildlifeSlice
 
         private void Update()
         {
+            if (global::EndingSequenceState.IsActive || global::OpeningCutscene.IsPlaying)
+                return;
+
             if (minuteOfDay >= EndOfDayMinute)
             {
                 minuteAccumulator = 0f;

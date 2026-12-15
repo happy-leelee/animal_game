@@ -33,13 +33,34 @@ public sealed class ExplorerCamera : MonoBehaviour
     private void Start(){thirdPerson=startInThirdPerson;InitializeAngles();ApplyViewState();UpdateCursorState();}
     private void Update()
     {
-        if(target==null)return;
-        bool blocked=BinocularObservation.IsCapturePaused||OpeningCutscene.IsPlaying||ObservationUI.IsOpen||FieldObservationUI.IsOpen||ExplorerHud.IsExpanded||FieldGuideExperienceUI.IsOpen||FieldEvidenceBook.IsOpen;
-        if(blocked){Cursor.lockState=CursorLockMode.None;Cursor.visible=true;return;}
-        var keyboard=Keyboard.current; var mouse=Mouse.current;
-        if(binocularAiming&&Cursor.lockState!=CursorLockMode.Locked)LockCursor();
-        if(Cursor.lockState!=CursorLockMode.Locked){if(mouse!=null&&mouse.leftButton.wasPressedThisFrame)LockCursor();return;}
-        if(mouse!=null){var d=mouse.delta.ReadValue();yaw+=d.x*mouseSensitivity;pitch=Mathf.Clamp(pitch-d.y*mouseSensitivity,minPitch,maxPitch);}
+        if (target == null) return;
+
+        bool blocked = BinocularObservation.IsCapturePaused || OpeningCutscene.IsPlaying || ObservationUI.IsOpen ||
+            FieldObservationUI.IsOpen || ExplorerHud.IsExpanded || FieldGuideExperienceUI.IsOpen || FieldEvidenceBook.IsOpen;
+        if (blocked)
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            return;
+        }
+
+        Mouse mouse = Mouse.current;
+        bool binocularLook = binocularAiming || BinocularObservation.IsActive;
+        if (binocularLook)
+        {
+            // Keep the cursor captured and keep applying mouse look while the scope is active.
+            if (Cursor.lockState != CursorLockMode.Locked) LockCursor();
+        }
+        else if (Cursor.lockState != CursorLockMode.Locked)
+        {
+            if (mouse != null && mouse.leftButton.wasPressedThisFrame) LockCursor();
+            return;
+        }
+
+        if (mouse == null) return;
+        Vector2 lookDelta = mouse.delta.ReadValue();
+        yaw += lookDelta.x * mouseSensitivity;
+        pitch = Mathf.Clamp(pitch - lookDelta.y * mouseSensitivity, minPitch, maxPitch);
     }
     private void LateUpdate()
     {

@@ -110,7 +110,7 @@ namespace WildlifeSlice
             outward.Normalize();
 
             float height = Mathf.Max(bounds.size.y, 2f);
-            CreatePoint(tree, bounds, LandingType.Branch, bounds.min.y + height * 0.82f,
+            CreatePoint(tree, bounds, LandingType.Branch, bounds.min.y + height * 0.68f,
                 outward * Mathf.Max(0.3f, bounds.extents.x * 0.45f), results);
             CreatePoint(tree, bounds, LandingType.Trunk, bounds.min.y + height * 0.64f,
                 outward * Mathf.Max(0.18f, bounds.extents.x * 0.2f), results);

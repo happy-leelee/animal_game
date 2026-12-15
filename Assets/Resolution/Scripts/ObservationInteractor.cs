@@ -8,7 +8,7 @@ public sealed class ObservationInteractor : MonoBehaviour
     private void Awake(){if(player==null)player=transform;}
     private void Update()
     {
-        var k=Keyboard.current;if(k==null||OpeningCutscene.IsPlaying||ObservationUI.IsOpen||FieldObservationUI.IsOpen||ExplorerHud.IsExpanded||FieldGuideExperienceUI.IsOpen||FieldEvidenceBook.IsOpen)return;
+        var k=Keyboard.current;if(k==null||EndingSequenceState.IsActive||OpeningCutscene.IsPlaying||ObservationUI.IsOpen||FieldObservationUI.IsOpen||ExplorerHud.IsExpanded||FieldGuideExperienceUI.IsOpen||FieldEvidenceBook.IsOpen)return;
         if(k.spaceKey.wasPressedThisFrame){FieldEvidenceBook.CaptureCurrentView();return;}
         if(BinocularObservation.IsActive)return;
         if(k.eKey.wasPressedThisFrame)

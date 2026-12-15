@@ -11,14 +11,22 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
     private Text animalName;
     private RawImage animalPreview;
     private Image technologyPanel;
+    private Image technologyEdges;
+    private Sprite panelFillBlue;
+    private Sprite panelFillRed;
+    private Sprite panelEdgesCyan;
+    private Sprite panelEdgesRed;
     private Camera previewCamera;
     private RenderTexture previewTexture;
     private GameObject animalModel;
     private Renderer[] previewRenderers;
+    private Material[][] originalPreviewMaterials;
     private Material appearanceMaterial;
     private Material flatPixelMaterial;
     private bool appearanceMaterialApplied;
     private bool hasAnimalPreview;
+    private const float CheckMatchHoldDuration = 5f;
+    private const float FailedResultHoldDuration = 5f;
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
     private void Start()
@@ -46,10 +54,21 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
 
         Image black = CreateImage("Black Background", root, Vector2.zero, Vector2.one, Color.black);
         black.raycastTarget = false;
-        technologyPanel = CreateImage("Blue Technology Screen", root, new Vector2(.025f, .08f), new Vector2(.975f, .92f), new Color(.015f, .10f, .15f, .97f));
-        Outline border = technologyPanel.gameObject.AddComponent<Outline>(); border.effectColor = new Color(.05f, .82f, 1f, .9f); border.effectDistance = new Vector2(3f, -3f);
-        AddFrameLine(root, new Vector2(.04f, .11f), new Vector2(.96f, .11f), 2f, new Color(.12f, .75f, .9f, .7f));
-        AddFrameLine(root, new Vector2(.04f, .89f), new Vector2(.96f, .89f), 2f, new Color(.12f, .75f, .9f, .7f));
+        panelFillBlue = Resources.Load<Sprite>("UI/IdentificationPanel/PanelFillBlue");
+        panelFillRed = Resources.Load<Sprite>("UI/IdentificationPanel/PanelFillRed");
+        panelEdgesCyan = Resources.Load<Sprite>("UI/IdentificationPanel/PanelEdgesCyan");
+        panelEdgesRed = Resources.Load<Sprite>("UI/IdentificationPanel/PanelEdgesRed");
+
+        technologyPanel = CreateImage("Technology Panel Fill", root, Vector2.zero, Vector2.one, Color.white);
+        technologyPanel.sprite = panelFillBlue;
+        technologyPanel.type = Image.Type.Simple;
+        technologyPanel.preserveAspect = false;
+        technologyPanel.raycastTarget = false;
+        technologyEdges = CreateImage("Technology Panel Edges", root, Vector2.zero, Vector2.one, Color.white);
+        technologyEdges.sprite = panelEdgesCyan;
+        technologyEdges.type = Image.Type.Simple;
+        technologyEdges.preserveAspect = false;
+        technologyEdges.raycastTarget = false;
         mainMessage = CreateText("Status Message", root, string.Empty, 42, Color.white, new Vector2(.25f, .40f), new Vector2(.75f, .60f), TextAnchor.MiddleCenter);
         animalName = CreateText("Selected Animal Name", root, AnimalIdentificationSession.DisplayName ?? "", 34, new Color(.5f, .88f, 1f), new Vector2(.55f, .30f), new Vector2(.95f, .70f), TextAnchor.MiddleCenter);
         animalName.gameObject.AddComponent<CanvasGroup>();
@@ -65,7 +84,6 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
     private IEnumerator RunSequence()
     {
         string scene = SceneManager.GetActiveScene().name;
-        yield return Fade(0f, 1f, .8f);
         if (scene == "CheckMatch")
         {
             mainMessage.rectTransform.anchorMin = new Vector2(.25f, .78f);
@@ -74,7 +92,8 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
             animalName.text = AnimalIdentificationSession.DisplayName ?? "";
             animalPreview.gameObject.SetActive(hasAnimalPreview);
             animalName.gameObject.SetActive(true);
-            yield return new WaitForSecondsRealtime(5f);
+            yield return Fade(0f, 1f, .8f);
+            yield return new WaitForSecondsRealtime(CheckMatchHoldDuration);
             yield return Fade(1f, 0f, .75f);
             SceneManager.LoadScene(AnimalIdentificationSession.IsCorrect ? "Results_correct" : "Results_failed");
         }
@@ -83,6 +102,7 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
             mainMessage.text = "정보 매칭 성공!";
             animalPreview.gameObject.SetActive(false);
             animalName.gameObject.SetActive(false);
+            yield return Fade(0f, 1f, .8f);
             yield return new WaitForSecondsRealtime(5f);
             yield return FadeMessageOut(.65f);
             mainMessage.gameObject.SetActive(false);
@@ -93,6 +113,9 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
             RevealManager.PersistRevealedId(AnimalIdentificationSession.GuessedSpeciesId);
             AnimalIdentificationSession.Clear();
             yield return Fade(1f, 0f, .8f);
+            // Return to the forest after each correct match. The discovery
+            // progress UI starts the ending only when all four target animals
+            // have been identified.
             SceneManager.LoadScene("Forest");
         }
         else if (scene == "Results_failed")
@@ -100,10 +123,11 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
             mainMessage.text = "정보 매칭 실패";
             animalPreview.gameObject.SetActive(false);
             animalName.gameObject.SetActive(false);
+            yield return Fade(0f, 1f, .8f);
             float elapsed = 0f;
             float untilPulse = 0f;
             bool red = false;
-            while (elapsed < 5f)
+            while (elapsed < FailedResultHoldDuration)
             {
                 float delta = Time.unscaledDeltaTime;
                 elapsed += delta;
@@ -114,9 +138,9 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
                     untilPulse = .35f;
                     if (technologyPanel != null)
                     {
-                        technologyPanel.color = red ? new Color(.34f, .015f, .04f, .98f) : new Color(.015f, .10f, .15f, .97f);
-                        Outline outline = technologyPanel.GetComponent<Outline>();
-                        if (outline != null) outline.effectColor = red ? new Color(1f, .1f, .16f, 1f) : new Color(.05f, .82f, 1f, .9f);
+                        technologyPanel.sprite = red ? panelFillRed : panelFillBlue;
+                        if (technologyEdges != null)
+                            technologyEdges.sprite = red ? panelEdgesRed : panelEdgesCyan;
                     }
                 }
                 yield return null;
@@ -160,7 +184,7 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
             return false;
         }
         bool revealScene = SceneManager.GetActiveScene().name == "Results_correct";
-        if (revealScene && appearanceMaterial != null)
+        if (revealScene)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             if (shader != null)
@@ -169,14 +193,16 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
                 if (flatPixelMaterial.HasProperty(BaseColorId)) flatPixelMaterial.SetColor(BaseColorId, new Color(.38f, .35f, .31f, 1f));
             }
         }
-        foreach (Renderer renderer in previewRenderers)
+        originalPreviewMaterials = new Material[previewRenderers.Length][];
+        for (int rendererIndex = 0; rendererIndex < previewRenderers.Length; rendererIndex++)
         {
+            Renderer renderer = previewRenderers[rendererIndex];
             if (renderer == null || !renderer.enabled) continue;
-            Material startingMaterial = revealScene && flatPixelMaterial != null ? flatPixelMaterial : appearanceMaterial;
-            if (startingMaterial != null)
+            originalPreviewMaterials[rendererIndex] = renderer.sharedMaterials;
+            if (revealScene && flatPixelMaterial != null)
             {
                 Material[] materials = renderer.sharedMaterials;
-                for (int i = 0; i < materials.Length; i++) materials[i] = startingMaterial;
+                for (int i = 0; i < materials.Length; i++) materials[i] = flatPixelMaterial;
                 renderer.sharedMaterials = materials;
             }
             if (!hasRenderer) { animalBounds = renderer.bounds; hasRenderer = true; }
@@ -228,15 +254,19 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
 
     private void ApplyPreviewAppearance(float progress)
     {
-        if (appearanceMaterial == null || previewRenderers == null || progress < .7f) return;
+        if (previewRenderers == null || progress < .7f) return;
         if (!appearanceMaterialApplied)
         {
-            foreach (Renderer renderer in previewRenderers)
+            for (int i = 0; i < previewRenderers.Length; i++)
             {
+                Renderer renderer = previewRenderers[i];
                 if (renderer == null) continue;
-                Material[] materials = renderer.sharedMaterials;
-                for (int i = 0; i < materials.Length; i++) materials[i] = appearanceMaterial;
-                renderer.sharedMaterials = materials;
+                Material[] original = originalPreviewMaterials != null && i < originalPreviewMaterials.Length
+                    ? originalPreviewMaterials[i] : null;
+                if (original != null && original.Length > 0)
+                    renderer.sharedMaterials = original;
+                else if (appearanceMaterial != null)
+                    renderer.sharedMaterial = appearanceMaterial;
             }
             appearanceMaterialApplied = true;
         }
@@ -291,12 +321,6 @@ public sealed class AnimalIdentificationSceneFlow : MonoBehaviour
         rect.anchorMin = min; rect.anchorMax = max; rect.offsetMin = rect.offsetMax = Vector2.zero;
         Text text = go.GetComponent<Text>(); text.text = value; text.font = Resources.Load<Font>("FieldEvidenceBook/Pretendard-SemiBold") ?? Resources.GetBuiltinResource<Font>("Arial.ttf"); text.fontSize = size; text.color = color; text.alignment = align; text.raycastTarget = false;
         return text;
-    }
-
-    private static void AddFrameLine(Transform parent, Vector2 min, Vector2 max, float thickness, Color color)
-    {
-        Image line = CreateImage("Technology Frame Trace", parent, min, max, color);
-        if (Mathf.Abs(max.x - min.x) > Mathf.Abs(max.y - min.y)) { line.rectTransform.offsetMin = new Vector2(0f, -thickness * .5f); line.rectTransform.offsetMax = new Vector2(0f, thickness * .5f); }
     }
 
     private static void SetLayerRecursively(GameObject root, int layer)
