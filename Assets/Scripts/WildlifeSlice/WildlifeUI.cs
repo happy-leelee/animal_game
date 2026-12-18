@@ -11,7 +11,16 @@ namespace WildlifeSlice
 
         public static Canvas EnsureCanvas()
         {
-            Canvas canvas = Object.FindAnyObjectByType<Canvas>();
+            Canvas canvas = null;
+            Canvas[] canvases = Object.FindObjectsByType<Canvas>();
+            for (int i = 0; i < canvases.Length; i++)
+            {
+                if (canvases[i].gameObject.name == "Persistent Observation Clock Canvas")
+                    continue;
+                canvas = canvases[i];
+                break;
+            }
+
             if (canvas == null)
             {
                 GameObject canvasObject = new GameObject("Wildlife UI", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -74,6 +83,8 @@ namespace WildlifeSlice
             rect.anchoredPosition = position ?? Vector2.zero;
 
             Text text = textObject.GetComponent<Text>();
+            if (builtinFont == null)
+                builtinFont = Resources.Load<Font>("WildlifeSlice/NotoSansKR");
             if (builtinFont == null)
                 builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (builtinFont == null)

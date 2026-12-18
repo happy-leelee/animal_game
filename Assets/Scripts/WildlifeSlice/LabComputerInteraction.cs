@@ -14,8 +14,9 @@ namespace WildlifeSlice
 
         public override void Interact()
         {
-            if (panel != null)
-                panel.Open();
+            LabComputerPanel targetPanel = panel != null ? panel : FindAnyObjectByType<LabComputerPanel>();
+            if (targetPanel != null)
+                targetPanel.Open();
         }
     }
 }

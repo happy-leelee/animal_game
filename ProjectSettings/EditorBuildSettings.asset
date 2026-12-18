@@ -6,11 +6,20 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/Game/Lab.unity
-    guid: 7e2ac0a6359b94a109caed89b3ade3a0
-  - enabled: 1
     path: Assets/Scenes/Game/Forest.unity
     guid: 822afc6a745184a8c94dc2164a018fe5
+  - enabled: 1
+    path: Assets/Scenes/Game/CheckMatch.unity
+    guid: 35090ad9a979347cdb135c7a09c0cfd7
+  - enabled: 1
+    path: Assets/Scenes/Game/Results_correct.unity
+    guid: 6886dc704808b4a81a6c4fb763aaeb53
+  - enabled: 1
+    path: Assets/Scenes/Game/Results_failed.unity
+    guid: 2e32afb1268424b89add5a6a4536dc38
+  - enabled: 1
+    path: Assets/Scenes/Game/Ending.unity
+    guid: 085f54fc5ed044ab96892fef3d740f4a
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
